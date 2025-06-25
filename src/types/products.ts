@@ -1,13 +1,13 @@
-// types/product.ts
-import { ProductStatus } from "@prisma/client";
-import { User } from "@prisma/client";
+import { InferSelectModel } from 'drizzle-orm';
+import { products, users } from '@/db/schema';
+import type { productStatusEnum } from '@/db/schema'; // Import the enum type
 
 export interface Product {
   id: string;
   title: string;
   description: string;
   price: number;
-  status: ProductStatus;
+  status: typeof productStatusEnum.enumValues[number]; // Use enum values type
   category: string;
   condition?: string;
   hostel?: string;
@@ -17,9 +17,9 @@ export interface Product {
   createdAt: Date;
   updatedAt: Date;
   sellerId: string;
-  seller?: User;
+  seller?: InferSelectModel<typeof users>;
   interestedUserIds: string[];
-  interestedUsers?: User[];
+  interestedUsers?: InferSelectModel<typeof users>[];
 }
 
 export interface ProductFormValues {

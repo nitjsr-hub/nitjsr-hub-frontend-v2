@@ -1,10 +1,9 @@
-//responses that we get from the api endpoints during private anonymous messages
-
-import { AnonymousMessage } from '@prisma/client';
+import { InferSelectModel } from 'drizzle-orm';
+import { anonymousMessages } from '@/db/schema';
 
 export interface ApiResponse {
   success: boolean;
   message: string;
   isAcceptingAnonymousMessages?: boolean;
-  anonymousMessages?: Array<AnonymousMessage>
-};
+  anonymousMessages?: Array<InferSelectModel<typeof anonymousMessages>>;
+}

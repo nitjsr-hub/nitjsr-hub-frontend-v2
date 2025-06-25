@@ -1,13 +1,12 @@
-import { Conversation, Message, User } from '@prisma/client';
+import { InferSelectModel } from 'drizzle-orm';
+import { conversations, messages, users } from '@/db/schema';
 
-export type FullMessageType = Message & {
-  sender: User;
-  seen: User[];
+export type FullMessageType = InferSelectModel<typeof messages> & {
+  sender: InferSelectModel<typeof users>;
+  seen: InferSelectModel<typeof users>[];
 };
 
-export type FullConversationType = Conversation & {
-  users: User[];
+export type FullConversationType = InferSelectModel<typeof conversations> & {
+  users: InferSelectModel<typeof users>[];
   messages: FullMessageType[];
 };
-
-
