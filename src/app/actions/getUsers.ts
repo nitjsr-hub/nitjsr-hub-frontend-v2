@@ -1,24 +1,19 @@
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { ne } from 'drizzle-orm';
 import getSession from './getSession';
 
 const getUsers = async () => {
   try {
     const session = await getSession();
-
     if (!session?.user?.email) return [];
 
-    // Get all users except the current user
-    const users = await prisma.user.findMany({
-      where: {
-        NOT: {
-          email: session.user.email as string,
-        },
-      },
-    });
+    const userList = await db
+      .select()
+      .from(users)
+      .where(ne(users.email, session.user.email as string));
 
-    if (!users) return [];
-
-    return users;
+    return userList;
   } catch {
     return [];
   }

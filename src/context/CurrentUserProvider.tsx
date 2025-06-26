@@ -1,11 +1,12 @@
 'use client';
 
 import { createContext, ReactNode, useContext, useState } from 'react';
-import { User } from '@prisma/client';
+import { InferSelectModel } from 'drizzle-orm';
+import { users } from '@/db/schema';
 
 interface CurrentUserContextValue {
-  currentUser: User | null;
-  setCurrentUser: (user: User | null) => void;
+  currentUser: InferSelectModel<typeof users> | null;
+  setCurrentUser: (user: InferSelectModel<typeof users> | null) => void;
 }
 
 const CurrentUserContext = createContext<CurrentUserContextValue>({
@@ -18,9 +19,9 @@ export const CurrentUserProvider = ({
   currentUser,
 }: {
   children: ReactNode;
-  currentUser: User | null;
+  currentUser: InferSelectModel<typeof users> | null;
 }) => {
-  const [user, setUser] = useState<User | null>(currentUser);
+  const [user, setUser] = useState<InferSelectModel<typeof users> | null>(currentUser);
   return (
     <CurrentUserContext.Provider value={{ currentUser: user, setCurrentUser: setUser }}>
       {children}
