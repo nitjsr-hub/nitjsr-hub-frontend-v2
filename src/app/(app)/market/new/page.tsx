@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, ControllerRenderProps } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as z from "zod";
+import * as z from 'zod';
+import { productSchema } from "@/schemas/productSchema";
 import { PRODUCT_CATEGORIES, PRODUCT_CONDITIONS } from "@/types/products";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,29 +29,32 @@ import {
 import { toast } from "@/app/hooks/use-toast";
 import { ArrowLeft, Loader2, Upload, Image as ImageIcon, Tag, MapPin, LayoutGrid } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { productSchema as formSchema } from "@/schemas/productSchema";
 import { MainImageUpload, AdditionalImagesUpload, PaymentQRUpload } from "@/components/market/imageUpload";
+
+// Infer form values type
+type FormValues = z.infer<typeof productSchema>;
 
 export default function NewProductPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
 
-  const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
+  const form = useForm<FormValues>({
+    resolver: zodResolver(productSchema),
     defaultValues: {
       title: "",
       description: "",
-      price: undefined,
+      price: 0,
       category: "",
       condition: "",
       hostel: "",
       mainImage: "",
       images: [],
       paymentQR: "",
+      status: "AVAILABLE",
     },
   });
 
-  const onSubmit = async (values: z.infer<typeof formSchema>) => {
+  const onSubmit = async (values: FormValues) => {
     setIsSubmitting(true);
     try {
       const response = await fetch("/api/products", {
@@ -80,12 +84,12 @@ export default function NewProductPage() {
     }
   };
 
-  const handleImageRemove = (field: any, urlToRemove: string) => {
+  const handleImageRemove = (field: ControllerRenderProps<FormValues, "images">, urlToRemove: string) => {
     field.onChange(field.value.filter((url: string) => url !== urlToRemove));
   };
 
   return (
-    <div className=" bg-blue-80 py-10 px-4 sm:px-6">
+    <div className="bg-blue-80 py-10 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto">
         <Button
           variant="ghost"
@@ -134,7 +138,17 @@ export default function NewProductPage() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel className="text-blue-700 font-medium flex items-center gap-2">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
                             <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z" />
                             <path d="M7 7h.01" />
                           </svg>
@@ -144,7 +158,8 @@ export default function NewProductPage() {
                           <Input
                             type="number"
                             {...field}
-                            value={field.value || ''}
+                            value={field.value ?? ""}
+                            onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
                             className="border-0 bg-blue-50/50 focus:bg-blue-50/80 focus:ring-2 focus:ring-blue-400/30 h-14 rounded-xl shadow-sm transition-all duration-200"
                           />
                         </FormControl>
@@ -189,13 +204,23 @@ export default function NewProductPage() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel className="text-blue-700 font-medium flex items-center gap-2">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
                             <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
                             <circle cx="12" cy="12" r="3" />
                           </svg>
                           Condition
                         </FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
+                        <Select onValueChange={field.onChange} value={field.value || ""}>
                           <FormControl>
                             <SelectTrigger className="border-0 bg-blue-50/50 focus:bg-blue-50/80 focus:ring-2 focus:ring-blue-400/30 h-14 rounded-xl shadow-sm transition-all duration-200">
                               <SelectValue placeholder="Select condition" />
@@ -227,6 +252,7 @@ export default function NewProductPage() {
                           <Input
                             placeholder="Where is the item located?"
                             {...field}
+                            value={field.value ?? ""}
                             className="border-0 bg-blue-50/50 focus:bg-blue-50/80 focus:ring-2 focus:ring-blue-400/30 h-14 rounded-xl shadow-sm transition-all duration-200"
                           />
                         </FormControl>
@@ -242,7 +268,17 @@ export default function NewProductPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-blue-700 font-medium flex items-center gap-2">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
                           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                         </svg>
                         Description
@@ -252,6 +288,7 @@ export default function NewProductPage() {
                           placeholder="Describe your item. Include details about its condition, usage, etc."
                           className="min-h-32 border-0 bg-blue-50/50 focus:bg-blue-50/80 focus:ring-2 focus:ring-blue-400/30 rounded-xl shadow-sm transition-all duration-200"
                           {...field}
+                          value={field.value ?? ""}
                         />
                       </FormControl>
                       <FormMessage className="text-red-500" />
@@ -311,7 +348,10 @@ export default function NewProductPage() {
                               {field.value && field.value.length > 0 && (
                                 <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-3">
                                   {field.value.map((url, index) => (
-                                    <div key={index} className="relative aspect-square rounded-xl overflow-hidden border border-blue-100 shadow-sm transition-transform hover:scale-[1.02] duration-300">
+                                    <div
+                                      key={index}
+                                      className="relative aspect-square rounded-xl overflow-hidden border border-blue-100 shadow-sm transition-transform hover:scale-[1.02] duration-300"
+                                    >
                                       <Image
                                         src={url}
                                         alt={`Additional image ${index + 1}`}
@@ -344,7 +384,17 @@ export default function NewProductPage() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel className="text-blue-700 font-medium flex items-center gap-2">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="16"
+                              height="16"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
                               <rect width="5" height="5" x="3" y="3" rx="1" />
                               <rect width="5" height="5" x="16" y="3" rx="1" />
                               <rect width="5" height="5" x="3" y="16" rx="1" />
@@ -392,7 +442,17 @@ export default function NewProductPage() {
                       </>
                     ) : (
                       <>
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
                           <path d="M5 9h14l-4 4M5 15h14l-4 4" />
                         </svg>
                         List Product

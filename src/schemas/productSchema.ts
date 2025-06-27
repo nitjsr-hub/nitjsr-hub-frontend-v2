@@ -1,5 +1,5 @@
-
 import { z } from "zod";
+import { productStatusEnum } from "@/db/schema";
 
 export const productSchema = z.object({
   title: z.string().min(3, {
@@ -19,6 +19,7 @@ export const productSchema = z.object({
   mainImage: z.string().min(1, {
     message: "Please upload a main image.",
   }),
-  images: z.array(z.string()).default([]),
+  images: z.array(z.string()),
   paymentQR: z.string().optional(),
+  status: z.enum(productStatusEnum.enumValues), // Removed .default("AVAILABLE")
 });

@@ -1,4 +1,3 @@
-// app/market/[productId]/edit/page.tsx
 "use client";
 
 import { useEffect, useState } from "react";
@@ -40,10 +39,13 @@ const formSchema = z.object({
   condition: z.string().optional(),
   hostel: z.string().optional(),
   mainImage: z.string().min(1, { message: "Please upload a main image." }),
-  images: z.array(z.string()).default([]),
+  images: z.array(z.string()), // Allow empty array, no nonempty constraint
   paymentQR: z.string().optional(),
   status: z.enum(["AVAILABLE", "RESERVED", "SOLD"]),
 });
+
+// Explicitly type the form values
+type FormValues = z.infer<typeof formSchema>;
 
 export default function EditProductPage() {
   const [product, setProduct] = useState<Product | null>(null);
@@ -54,7 +56,7 @@ export default function EditProductPage() {
   const router = useRouter();
   const productId = params.productId as string;
 
-  const form = useForm<z.infer<typeof formSchema>>({
+  const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       title: "",
@@ -64,7 +66,7 @@ export default function EditProductPage() {
       condition: "",
       hostel: "",
       mainImage: "",
-      images: [],
+      images: [], // Explicitly set as empty array
       paymentQR: "",
       status: "AVAILABLE",
     },
@@ -86,7 +88,7 @@ export default function EditProductPage() {
             condition: data.condition || "",
             hostel: data.hostel || "",
             mainImage: data.mainImage,
-            images: data.images || [],
+            images: data.images || [], // Ensure images is always an array
             paymentQR: data.paymentQR || "",
             status: data.status,
           });
@@ -113,7 +115,7 @@ export default function EditProductPage() {
     if (productId) fetchProduct();
   }, [productId, router, form]);
 
-  const onSubmit = async (values: z.infer<typeof formSchema>) => {
+  const onSubmit = async (values: FormValues) => {
     setIsSubmitting(true);
     try {
       const response = await fetch(`/api/products/${productId}`, {
@@ -186,7 +188,7 @@ export default function EditProductPage() {
     );
   }
 
-  // Helper function to remove an image URL from a field's value.
+  // Helper function to remove an image URL from a field's value
   const handleImageRemove = (field: any, urlToRemove: string) => {
     field.onChange(field.value.filter((url: string) => url !== urlToRemove));
   };

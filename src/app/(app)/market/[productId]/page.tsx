@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Product } from "@/types/products";
-import { User } from "@prisma/client";
-import { ProductStatus } from "@prisma/client";
+import { InferSelectModel } from "drizzle-orm";
+import { users, productStatusEnum } from "@/db/schema";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,6 +15,12 @@ import Link from "next/link";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
 import { useSession } from "next-auth/react";
 import { format } from "date-fns";
+
+// Define the correct type for ProductStatus
+type ProductStatus = typeof productStatusEnum.enumValues[number];
+
+// Infer User type from Drizzle schema
+type User = InferSelectModel<typeof users>;
 
 export default function ProductDetailPage() {
   const [product, setProduct] = useState<Product | null>(null);
@@ -108,10 +114,10 @@ export default function ProductDetailPage() {
       router.push("/login");
       return;
     }
-    
+
     // Don't allow chatting with yourself
     if (session.user?.id === product.sellerId) return;
-    
+
     setChatLoading(true);
     try {
       // Try to find or create a conversation with the seller
@@ -169,19 +175,23 @@ export default function ProductDetailPage() {
 
   const getStatusVariant = (status: ProductStatus) => {
     switch (status) {
-      case "AVAILABLE": return "bg-green-500/20 text-green-500";
-      case "RESERVED": return "bg-amber-500/20 text-amber-500";
-      case "SOLD": return "bg-red-500/20 text-red-500";
-      default: return "bg-slate-500/20 text-slate-500";
+      case "AVAILABLE":
+        return "bg-green-500/20 text-green-500";
+      case "RESERVED":
+        return "bg-amber-500/20 text-amber-500";
+      case "SOLD":
+        return "bg-red-500/20 text-red-500";
+      default:
+        return "bg-slate-500/20 text-slate-500";
     }
   };
 
   return (
     <div className="min-h-screen py-12 px-4 sm:px-6 bg-gradient-to-b from-background to-background/50">
       <div className="max-w-6xl mx-auto">
-        <Button 
-          variant="ghost" 
-          onClick={() => router.back()} 
+        <Button
+          variant="ghost"
+          onClick={() => router.back()}
           className="mb-8 rounded-full hover:bg-white/10 transition-all duration-300"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
@@ -213,12 +223,14 @@ export default function ProductDetailPage() {
 
               {/* Status Badge */}
               <div className="flex flex-wrap items-center gap-3 mb-6">
-                <span className={`px-4 py-1.5 rounded-full text-sm font-medium ${getStatusVariant(product.status)}`}>
-                  {product.status === "AVAILABLE" 
-                    ? "Available" 
-                    : product.status === "RESERVED" 
-                      ? "Reserved" 
-                      : "Sold"}
+                <span
+                  className={`px-4 py-1.5 rounded-full text-sm font-medium ${getStatusVariant(product.status)}`}
+                >
+                  {product.status === "AVAILABLE"
+                    ? "Available"
+                    : product.status === "RESERVED"
+                    ? "Reserved"
+                    : "Sold"}
                 </span>
                 <Badge variant="outline" className="rounded-full px-3 py-1 bg-white/5 border-white/10">
                   {product.category}
@@ -234,17 +246,21 @@ export default function ProductDetailPage() {
               {isOwner && (
                 <div className="flex flex-wrap gap-2 mb-6 p-4 bg-white/5 rounded-2xl">
                   <h3 className="w-full text-sm font-medium mb-3 text-muted-foreground">Product Controls</h3>
-                  
+
                   <Link href={`/market/${productId}/edit`}>
-                    <Button variant="outline" size="sm" className="rounded-full bg-white/5 border-white/10 hover:bg-white/10">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full bg-white/5 border-white/10 hover:bg-white/10"
+                    >
                       <Edit className="mr-2 h-4 w-4" />
                       Edit
                     </Button>
                   </Link>
-                  
+
                   {product.status !== "AVAILABLE" && (
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       size="sm"
                       onClick={() => updateStatus("AVAILABLE")}
                       disabled={statusLoading}
@@ -254,10 +270,10 @@ export default function ProductDetailPage() {
                       Mark as Available
                     </Button>
                   )}
-                  
+
                   {product.status !== "RESERVED" && (
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       size="sm"
                       onClick={() => updateStatus("RESERVED")}
                       disabled={statusLoading}
@@ -267,10 +283,10 @@ export default function ProductDetailPage() {
                       Mark as Reserved
                     </Button>
                   )}
-                  
+
                   {product.status !== "SOLD" && (
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       size="sm"
                       onClick={() => updateStatus("SOLD")}
                       disabled={statusLoading}
@@ -282,14 +298,18 @@ export default function ProductDetailPage() {
                   )}
                 </div>
               )}
-              
+
               {/* Show interested users to owner */}
               {isOwner && product.interestedUsers && product.interestedUsers.length > 0 && (
                 <div className="p-4 bg-white/5 rounded-2xl">
                   <h3 className="font-medium mb-3 text-sm">Interested Users ({product.interestedUsers.length})</h3>
                   <div className="flex flex-wrap gap-2">
                     {product.interestedUsers.map((user: User) => (
-                      <Badge key={user.id} variant="secondary" className="rounded-full px-3 py-1 bg-primary/10 text-primary">
+                      <Badge
+                        key={user.id}
+                        variant="secondary"
+                        className="rounded-full px-3 py-1 bg-primary/10 text-primary"
+                      >
                         {user.username}
                       </Badge>
                     ))}
@@ -302,12 +322,12 @@ export default function ProductDetailPage() {
             <div className="lg:col-span-2 p-6 border-t lg:border-t-0 lg:border-l border-white/10 bg-white/2">
               <h1 className="text-3xl font-bold mb-2">{product.title}</h1>
               <p className="text-3xl font-bold text-primary mb-6">₹{product.price.toLocaleString()}</p>
-              
+
               <div className="mb-8">
                 <h3 className="text-sm font-medium mb-3 text-muted-foreground">DESCRIPTION</h3>
                 <p className="whitespace-pre-line text-base">{product.description}</p>
               </div>
-              
+
               <Card className="mb-8 rounded-2xl border-white/10 bg-white/5 backdrop-blur-md shadow-lg overflow-hidden">
                 <CardContent className="p-5">
                   <h3 className="text-sm font-medium mb-4 text-muted-foreground">SELLER INFORMATION</h3>
@@ -326,7 +346,7 @@ export default function ProductDetailPage() {
                       </div>
                     </div>
                   </div>
-                  
+
                   <div className="space-y-3 mt-4">
                     {product.seller?.mobileNumber && (
                       <div className="flex items-center gap-3 p-2 rounded-xl bg-white/5 hover:bg-white/10 transition-colors">
@@ -336,7 +356,7 @@ export default function ProductDetailPage() {
                         <p>{product.seller.mobileNumber}</p>
                       </div>
                     )}
-                    
+
                     {product.hostel && (
                       <div className="flex items-center gap-3 p-2 rounded-xl bg-white/5 hover:bg-white/10 transition-colors">
                         <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
@@ -348,7 +368,7 @@ export default function ProductDetailPage() {
                   </div>
                 </CardContent>
               </Card>
-              
+
               {product.paymentQR && (
                 <div className="mb-8">
                   <h3 className="text-sm font-medium mb-3 text-muted-foreground">PAYMENT QR</h3>
@@ -362,7 +382,7 @@ export default function ProductDetailPage() {
                   </div>
                 </div>
               )}
-              
+
               {/* Action buttons for non-owners */}
               {!isOwner && (
                 <div className="flex flex-col gap-3">
@@ -393,7 +413,7 @@ export default function ProductDetailPage() {
                       )}
                     </Button>
                   )}
-                  
+
                   {/* Chat with seller button */}
                   <Button
                     variant="secondary"
