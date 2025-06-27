@@ -1,10 +1,11 @@
 'use client';
 
-import type { User } from 'next-auth';
-import type { AnonymousMessage } from '@prisma/client';
+import type { User as NextAuthUser } from 'next-auth';
+import { InferSelectModel } from 'drizzle-orm';
+import { anonymousMessages } from '@/db/schema';
 import type { ApiResponse } from '@/types/ApiResponse';
 import type { AxiosError } from 'axios';
-
+import { JSX } from 'react';
 import { MessageCard } from '@/components/home&anonymous/AnonymousMessageCard';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -34,7 +35,7 @@ import {
 } from "@/components/ui/card";
 
 function UserDashboard(): JSX.Element {
-  const [messages, setMessages] = useState<AnonymousMessage[]>([]);
+  const [messages, setMessages] = useState<InferSelectModel<typeof anonymousMessages>[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSwitchLoading, setIsSwitchLoading] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
@@ -49,21 +50,21 @@ function UserDashboard(): JSX.Element {
   const form = useForm({
     resolver: zodResolver(AcceptAnonymousMessageSchema),
     defaultValues: {
-      acceptMessages: false
-    }
+      acceptAnonymousMessages: false,
+    },
   });
 
   const { register, watch, setValue } = form;
-  const acceptMessages: boolean = watch('acceptMessages');
+  const acceptAnonymousMessages: boolean = watch('acceptAnonymousMessages');
 
   const fetchAcceptMessages = useCallback(async (): Promise<void> => {
     setIsSwitchLoading(true);
     try {
       const response = await axios.get<ApiResponse>('/api/anonymous/accept-messages');
       if (response.data.success && response.data.isAcceptingAnonymousMessages !== undefined) {
-        setValue('acceptMessages', response.data.isAcceptingAnonymousMessages);
+        setValue('acceptAnonymousMessages', response.data.isAcceptingAnonymousMessages);
       } else {
-        setValue('acceptMessages', false);
+        setValue('acceptAnonymousMessages', false);
         if (!response.data.success) {
           throw new Error(response.data.message);
         }
@@ -75,7 +76,7 @@ function UserDashboard(): JSX.Element {
         description: axiosError.response?.data.message ?? 'Failed to fetch message settings',
         variant: 'destructive',
       });
-      setValue('acceptMessages', false);
+      setValue('acceptAnonymousMessages', false);
     } finally {
       setIsSwitchLoading(false);
     }
@@ -95,7 +96,8 @@ function UserDashboard(): JSX.Element {
         }
         return;
       }
-      setMessages(response.data.anonymousMessages || []);
+      // Filter out messages where createdAt is null
+      setMessages(response.data.anonymousMessages?.filter(msg => msg.createdAt !== null) || []);
       if (refresh) {
         toast({
           title: 'Success',
@@ -124,11 +126,11 @@ function UserDashboard(): JSX.Element {
   const handleSwitchChange = async (): Promise<void> => {
     try {
       const response = await axios.post<ApiResponse>('/api/anonymous/accept-messages', {
-        acceptAnonymousMessages: !acceptMessages,
+        acceptAnonymousMessages: !acceptAnonymousMessages,
       });
       
       if (response.data.success) {
-        setValue('acceptMessages', !acceptMessages);
+        setValue('acceptAnonymousMessages', !acceptAnonymousMessages);
         toast({
           title: 'Success',
           description: response.data.message,
@@ -164,7 +166,7 @@ function UserDashboard(): JSX.Element {
     );
   }
 
-  const { username } = session.user as User;
+  const { username } = session.user as NextAuthUser;
   const baseUrl = `${window.location.protocol}//${window.location.host}`;
   const profileUrl = `${baseUrl}/u/${username}`;
 
@@ -208,8 +210,8 @@ function UserDashboard(): JSX.Element {
                     </p>
                   </div>
                   <Switch
-                    {...register('acceptMessages')}
-                    checked={acceptMessages}
+                    {...register('acceptAnonymousMessages')}
+                    checked={acceptAnonymousMessages}
                     onCheckedChange={handleSwitchChange}
                     disabled={isSwitchLoading}
                     className="data-[state=checked]:bg-primary"
@@ -265,7 +267,7 @@ function UserDashboard(): JSX.Element {
                   messages.map((message) => (
                     <MessageCard
                       key={message.id}
-                      message={message}
+                      message={{ ...message, createdAt: message.createdAt || new Date() }}
                       onMessageDelete={handleDeleteMessage}
                     />
                   ))

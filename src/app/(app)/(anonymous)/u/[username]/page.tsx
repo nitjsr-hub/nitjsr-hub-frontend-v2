@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import React, { useState } from 'react';
 import axios from 'axios';
+import { JSX } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { Loader2, Send, Sparkles, ChevronDown } from 'lucide-react';
