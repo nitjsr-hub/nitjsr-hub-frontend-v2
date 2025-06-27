@@ -2,7 +2,8 @@
 
 import Avatar from '@/components/chat/Avatar';
 import useOtherUser from '@/app/hooks/useOtherUser';
-import { Conversation, User } from '@prisma/client';
+import { InferSelectModel } from 'drizzle-orm';
+import { conversations, users } from '@/db/schema';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { HiChevronLeft } from 'react-icons/hi';
@@ -13,14 +14,9 @@ import useActiveList from '@/app/hooks/useActiveList';
 import { useSession } from 'next-auth/react';
 import { cn } from '@/lib/utils';
 
-type ExtendedUser = Omit<User, "conversationIds" | "seenMessageIds"> & {
-  conversationIds: string[];
-  seenMessageIds: string[];
-};
+type ExtendedUser = InferSelectModel<typeof users>;
 
-type FullConversationType = Omit<Conversation, "userIds" | "messagesIds"> & {
-  userIds: string[];
-  messagesIds: string[];
+type FullConversationType = InferSelectModel<typeof conversations> & {
   users: ExtendedUser[];
 };
 
@@ -61,7 +57,7 @@ const formatLastSeen = (lastSeenDate: Date | string | undefined): string => {
 };
 
 const Header: React.FC<HeaderProps> = ({ conversation }) => {
-  const otherUser:any = useOtherUser(conversation);
+  const otherUser: ExtendedUser | undefined = useOtherUser(conversation);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { members } = useActiveList();
   const { data: session } = useSession();
@@ -161,7 +157,7 @@ const Header: React.FC<HeaderProps> = ({ conversation }) => {
                 "font-medium",
                 isAnonymous ? "text-zinc-200" : "text-foreground"
               )}>
-                {isAnonymous ? "Anonymous Group" : conversation.name || otherUser?.name || otherUser?.email}
+                {isAnonymous ? "Anonymous Group" : conversation.name || otherUser?.username || otherUser?.email}
               </div>
               <div className={`text-sm font-light ${statusClass}`}>
                 {statusText}

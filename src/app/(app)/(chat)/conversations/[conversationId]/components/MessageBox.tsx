@@ -133,7 +133,7 @@ const MessageBox: React.FC<MessageBoxProps> = ({
             'text-xs',
             isAnonymous ? 'text-zinc-500' : 'text-muted-foreground'
           )}>
-            {format(new Date(data.createdAt), 'p')}
+            {data.createdAt ? format(new Date(data.createdAt), 'p') : 'Unknown'}
           </div>
         </div>
         

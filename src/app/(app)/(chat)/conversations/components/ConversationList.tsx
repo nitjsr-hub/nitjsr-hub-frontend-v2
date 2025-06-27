@@ -8,14 +8,15 @@ import { FullConversationType } from '@/types';
 import useConversation from '@/app/hooks/useConversation';
 import ConversationBox from './ConversationBox';
 import GroupChatModal from './GroupChatModal';
-import { User } from '@prisma/client';
+import {InferSelectModel} from 'drizzle-orm';
+import {users} from '@/db/schema';
 import { useSession } from 'next-auth/react';
 import { pusherClient } from '@/lib/pusher';
 import { find } from 'lodash';
 
 interface ConversationListProps {
   initialConversations: FullConversationType[];
-  users: User[];
+  users: InferSelectModel<typeof users>[];
 }
 
 const ConversationList: React.FC<ConversationListProps> = ({

@@ -2,7 +2,7 @@ import { InferSelectModel } from 'drizzle-orm';
 import { conversations, messages, users } from '@/db/schema';
 
 export type FullMessageType = InferSelectModel<typeof messages> & {
-  sender: InferSelectModel<typeof users>;
+  sender: InferSelectModel<typeof users> | null;
   seen: InferSelectModel<typeof users>[];
 };
 

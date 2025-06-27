@@ -3,12 +3,13 @@
 import React, { useState, useRef } from 'react';
 import useConversation from '@/app/hooks/useConversation';
 import axios from 'axios';
-import { FieldValues, SubmitHandler, useForm } from 'react-hook-form';
+import { SubmitHandler, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { HiPhoto, HiPaperAirplane } from 'react-icons/hi2';
 import MessageInput from './MessageInput';
 import { createClient } from '@supabase/supabase-js';
 import { messageSchema } from '@/schemas/messageSchema';
+import { z } from 'zod';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -18,7 +19,8 @@ const supabase = createClient(
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
-
+// Define the form type based on messageSchema
+type FormValues = z.infer<typeof messageSchema>;
 
 const Form = () => {
   const { conversationId } = useConversation();
@@ -36,7 +38,7 @@ const Form = () => {
     formState: { errors },
     watch,
     reset
-  } = useForm<FieldValues>({
+  } = useForm<FormValues>({
     resolver: zodResolver(messageSchema),
     defaultValues: {
       message: ''
@@ -88,12 +90,12 @@ const Form = () => {
         .getPublicUrl(fileName);
 
       // Automatically submit the message with image
-      await onSubmit({ message: message || '', imageUrl: publicUrl });
+      await onSubmit({ message: message || '' });
+      setImageUrl(publicUrl);
       
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
-      setImageUrl(null);
 
     } catch (error) {
       console.error('Upload failed:', error);
@@ -102,7 +104,7 @@ const Form = () => {
     }
   };
 
-  const onSubmit: SubmitHandler<FieldValues> = async (data) => {
+  const onSubmit: SubmitHandler<FormValues> = async (data) => {
     // Prevent multiple submissions
     if (isSubmitting.current) return;
     isSubmitting.current = true;
@@ -116,7 +118,7 @@ const Form = () => {
 
       await axios.post('/api/chat/messages', {
         message: data.message,
-        image: data.imageUrl || imageUrl,
+        image: imageUrl,
         conversationId
       });
 
@@ -169,7 +171,7 @@ const Form = () => {
         >
           <MessageInput
             id="message"
-            register={register}
+            register={register as any} // Cast to any to resolve type mismatch
             errors={errors}
             required
             placeholder={message?.startsWith('@') ? "Enter AI prompt (max 20 words)" : "Type a message..."}

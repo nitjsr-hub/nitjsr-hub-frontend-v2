@@ -1,7 +1,9 @@
 'use client';
 
 import { Dialog } from '@headlessui/react';
-import { User } from '@prisma/client';
+import { InferSelectModel } from 'drizzle-orm';
+import { users } from '@/db/schema';
+type UserType = InferSelectModel<typeof users>;
 import axios from 'axios';
 import { useState, useEffect } from 'react';
 import { IoClose } from 'react-icons/io5';
@@ -20,7 +22,7 @@ interface AddMembersModalProps {
   isOpen: boolean;
   onClose: () => void;
   conversationId: string;
-  currentMembers: User[];
+  currentMembers: InferSelectModel<typeof users>[];
 }
 
 const AddMembersModal = ({
@@ -31,7 +33,7 @@ const AddMembersModal = ({
 }: AddMembersModalProps) => {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<UserType[]>([]);
   const [selectedOptions, setSelectedOptions] = useState<Option[]>([]);
 
   useEffect(() => {
@@ -41,7 +43,7 @@ const AddMembersModal = ({
         const response = await axios.get('/api/chat/get-users');
         const allUsers = response.data;
 
-        const availableUsers = allUsers.filter((user: User) => 
+        const availableUsers = allUsers.filter((user: UserType) => 
           !currentMembers.some(member => member.id === user.id)
         );
         
@@ -59,7 +61,7 @@ const AddMembersModal = ({
     }
   }, [isOpen, currentMembers]);
 
-  const userOptions: Option[] = users.map((user) => ({
+  const userOptions: Option[] = users.map((user : UserType) => ({
     value: user.id,
     label: user.username || user.email,
   }));

@@ -3,7 +3,9 @@
 import Avatar from '@/components/chat/Avatar';
 import useOtherUser from '@/app/hooks/useOtherUser';
 import { Transition, Dialog } from '@headlessui/react';
-import { Conversation, User } from '@prisma/client';
+import { InferSelectModel } from 'drizzle-orm';
+import { conversations, users } from '@/db/schema';
+// import { Conversation, User } from '@prisma/client';
 import { format } from 'date-fns';
 import { useMemo, Fragment, useState } from 'react';
 import { IoClose, IoPersonAdd, IoExitOutline, IoTrash } from 'react-icons/io5';
@@ -14,11 +16,13 @@ import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 
+type UserType = InferSelectModel<typeof users>;
+type ConversationType = InferSelectModel<typeof conversations>;
 interface ProfileDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  data: Conversation & {
-    users: User[];
+  data: ConversationType & {
+    users: UserType[];
   };
 }
 
@@ -33,7 +37,7 @@ const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
   const { members } = useActiveList();
 
   const joinedDate = useMemo(() => {
-    return format(new Date(data.createdAt), 'PP');
+    return data.createdAt ? format(new Date(data.createdAt), 'PP') : 'Unknown';
   }, [data.createdAt]);
 
   const title = useMemo(() => {
@@ -84,7 +88,7 @@ const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
   const MemberList = () => {
     return (
       <div className="space-y-4">
-        {data.users.map((user) => {
+        {data.users.map((user : UserType) => {
           const memberStatus = members.find(m => m.id === user.id);
           return (
             <div key={user.id} className="flex items-center justify-between gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors">
