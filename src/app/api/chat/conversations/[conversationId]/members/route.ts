@@ -1,113 +1,133 @@
+// src/app/api/conversations/[conversationId]/members/route.ts
+
 import { NextResponse } from "next/server";
+import { db } from "@/db";
+import { and, eq } from "drizzle-orm";
+import { conversations, users, conversationUsers } from "@/db/schema";
 import getCurrentUser from "@/app/actions/getCurrentUser";
-import prisma from "@/lib/prismadb";
 
 export async function POST(
   request: Request,
-  { params }: { params: any }
+  { params }: { params: { conversationId: string } }
 ) {
   try {
-    const { userId } = await request.json();
-    const { conversationId } = params;
+    const body = await request.json();
+    const { userId } = body;
+    const conversationId = params.conversationId;
+
     if (!userId || !conversationId) {
-      return new NextResponse('Invalid request data', { status: 400 });
+      return new NextResponse("Invalid request data", { status: 400 });
     }
+
     const currentUser = await getCurrentUser();
-    if (!currentUser?.id || !currentUser?.email) {
-      return new NextResponse('Unauthorized', { status: 401 });
+    if (!currentUser?.id) {
+      return new NextResponse("Unauthorized", { status: 401 });
     }
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { users: true },
-    });
 
-    // Validate the conversation
+    const [conversation] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1);
+
     if (!conversation) {
-      return new NextResponse('Invalid conversation ID', { status: 400 });
+      return new NextResponse("Invalid conversation ID", { status: 404 });
     }
 
-    // Ensure the user is not already a member of the conversation
-    const isUserAlreadyMember = conversation.users.some(user => user.id === userId);
-    if (isUserAlreadyMember) {
-      return new NextResponse('User is already a member of the conversation', { status: 400 });
+    if (!conversation.isGroup || conversation.isAnonymous) {
+      return new NextResponse("Operation not allowed", { status: 403 });
     }
 
-    // Add the user to the conversation's users
-    const updatedConversation = await prisma.conversation.update({
-      where: { id: conversationId },
-      data: {
-        users: { connect: { id: userId } }, // Add the user to the conversation
-        userIds: { push: userId },         // Update userIds array
-      },
-      include: { users: true },
+    const [existing] = await db
+      .select()
+      .from(conversationUsers)
+      .where(
+        and(
+          eq(conversationUsers.conversationId, conversationId),
+          eq(conversationUsers.userId, userId)
+        )
+      );
+
+    if (existing) {
+      return new NextResponse("User is already a member", { status: 400 });
+    }
+
+    await db.insert(conversationUsers).values({
+      conversationId,
+      userId,
     });
 
-    // Add the conversation ID to the user's conversationIds
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        conversationIds: { push: conversationId }, // Add conversation ID to user's conversationIds
-      },
-    });
+    const usersInConversation = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        username: users.username,
+      })
+      .from(users)
+      .innerJoin(conversationUsers, eq(users.id, conversationUsers.userId))
+      .where(eq(conversationUsers.conversationId, conversationId));
 
-    return NextResponse.json(updatedConversation);
+    return NextResponse.json({
+      id: conversationId,
+      users: usersInConversation,
+    });
   } catch (error) {
-    console.error('ERROR_ADDING_USER_TO_CONVERSATION', error);
-    return new NextResponse('Internal error', { status: 500 });
+    console.error("ERROR_ADDING_USER_TO_CONVERSATION", error);
+    return new NextResponse("Internal error", { status: 500 });
   }
 }
 
 export async function DELETE(
   request: Request,
-  { params }: { params: any }
+  { params }: { params: { conversationId: string } }
 ) {
   try {
     const currentUser = await getCurrentUser();
-    const cparams = await params;
-    const conversationId = cparams.conversationId;
-    if (!currentUser?.id || !currentUser?.email) {
-      return new NextResponse('Unauthorized', { status: 401 });
+    const conversationId = params.conversationId;
+
+    if (!currentUser?.id) {
+      return new NextResponse("Unauthorized", { status: 401 });
     }
 
-    // Find existing conversation
-    const conversation = await prisma.conversation.findUnique({
-      where: {
-        id: conversationId,
-      },
-      include: {
-        users: true
-      }
-    });
+    const [conversation] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1);
 
     if (!conversation) {
-      return new NextResponse('Invalid conversation ID', { status: 400 });
+      return new NextResponse("Invalid conversation ID", { status: 404 });
     }
 
-    // Check if this is a group conversation and not anonymous
     if (!conversation.isGroup || conversation.isAnonymous) {
-      return new NextResponse('Operation not allowed', { status: 403 });
+      return new NextResponse("Operation not allowed", { status: 403 });
     }
 
-    // Remove the current user from the conversation
-    const updatedConversation = await prisma.conversation.update({
-      where: {
-        id: conversationId
-      },
-      data: {
-        users: {
-          disconnect: {
-            id: currentUser.id
-          }
-        }
-      },
-      include: {
-        users: true
-      }
-    });
+    await db
+      .delete(conversationUsers)
+      .where(
+        and(
+          eq(conversationUsers.conversationId, conversationId),
+          eq(conversationUsers.userId, currentUser.id)
+        )
+      );
 
-    return NextResponse.json(updatedConversation);
+    const updatedUsers = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        username: users.username,
+      })
+      .from(users)
+      .innerJoin(conversationUsers, eq(users.id, conversationUsers.userId))
+      .where(eq(conversationUsers.conversationId, conversationId));
+
+    return NextResponse.json({
+      id: conversationId,
+      users: updatedUsers,
+    });
   } catch (error) {
-    console.error('ERROR_MEMBERS_DELETE', error);
-    return new NextResponse('Internal error', { status: 500 });
+    console.error("ERROR_REMOVING_USER_FROM_CONVERSATION", error);
+    return new NextResponse("Internal error", { status: 500 });
   }
 }

@@ -1,5 +1,7 @@
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users } from '@/db/schema';
 import bcrypt from 'bcryptjs';
+import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 export async function POST(request: Request) {
@@ -14,10 +16,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Find user by email
-    const user = await prisma.user.findUnique({
-      where: { email }
-    });
+    // 🔍 Find user by email
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email));
 
     if (!user) {
       return NextResponse.json(
@@ -26,7 +29,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Check if verification code is valid and not expired
+    // 🧪 Validate verification code
     if (user.verifyCode !== verifyCode) {
       return NextResponse.json(
         { success: false, message: 'Invalid verification code' },
@@ -34,37 +37,35 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!user.verifyCodeExpiry || new Date() > user.verifyCodeExpiry) {
+    if (!user.verifyCodeExpiry || new Date() > new Date(user.verifyCodeExpiry)) {
       return NextResponse.json(
         { success: false, message: 'Verification code has expired' },
         { status: 400 }
       );
     }
 
-    // Hash the new password
+    // 🔐 Hash the new password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Generate a new random code and set far future expiry 
-    // (since we can't set null in a non-nullable field)
+    // 🧼 Invalidate the old verification code
     const randomCode = Math.random().toString(36).substring(2, 8);
     const farFutureDate = new Date(2099, 0, 1);
 
-    // Update user with new password and reset verification code
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
+    await db
+      .update(users)
+      .set({
         hashedPassword,
-        verifyCode: randomCode, // Use random string instead of null
-        verifyCodeExpiry: farFutureDate // Use far future date instead of null
-      }
-    });
+        verifyCode: randomCode,
+        verifyCodeExpiry: farFutureDate
+      })
+      .where(eq(users.id, user.id));
 
     return NextResponse.json(
       { success: true, message: 'Password reset successfully' },
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error in reset password:', error);
+    console.error('[RESET_PASSWORD]', error);
     return NextResponse.json(
       { success: false, message: 'An error occurred' },
       { status: 500 }

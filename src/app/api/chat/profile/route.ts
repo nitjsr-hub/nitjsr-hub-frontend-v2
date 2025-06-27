@@ -1,56 +1,66 @@
-import getCurrentUser from '@/app/actions/getCurrentUser';
+// app/api/profile/update/route.ts
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prismadb';
+import getCurrentUser from '@/app/actions/getCurrentUser';
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 
 export async function POST(request: Request) {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser) {
+    if (!currentUser?.id) {
       return new NextResponse('Unauthorized', { status: 401 });
     }
 
-    const body = await request.json();
-    const { image, username, NITUsername, NITPassword, mobileNumber, hostel } = body;
-    
-    // Create an object with only the fields to update
-    const updateData: any = {};
-    
-    if (image !== undefined) updateData.image = image;
-    if (username !== undefined) updateData.username = username;
-    if (NITUsername !== undefined) updateData.NITUsername = NITUsername;
-    if (NITPassword !== undefined) updateData.NITPassword = NITPassword;
-    if (mobileNumber !== undefined) updateData.mobileNumber = mobileNumber;
-    if (hostel !== undefined) updateData.hostel = hostel;
-    
-    // Only update if there are changes
-    if (Object.keys(updateData).length === 0) {
+    const { image, username, nitUsername, nitPassword, mobileNumber, hostel } = await request.json();
+
+    // Build update data
+    const data: Record<string, unknown> = {};
+    if (image !== undefined) data.image = image;
+    if (username !== undefined) data.username = username;
+    if (nitUsername !== undefined) data.nitUsername = nitUsername;
+    if (nitPassword !== undefined) data.nitPassword = nitPassword;
+    if (mobileNumber !== undefined) data.mobileNumber = mobileNumber;
+    if (hostel !== undefined) data.hostel = hostel;
+
+    if (Object.keys(data).length === 0) {
       return new NextResponse('No changes provided', { status: 400 });
     }
-    
-    // Check for username uniqueness if it's being updated
+
+    // Check username uniqueness
     if (username && username !== currentUser.username) {
-      const existingUser = await prisma.user.findUnique({
-        where: { username }
-      });
-      
-      if (existingUser) {
+      const [existing] = await db
+        .select()
+        .from(users)
+        .where(eq(users.username, username));
+      if (existing) {
         return new NextResponse('Username already taken', { status: 409 });
       }
     }
 
-    console.log('Updating user with data:', updateData);
-    const updatedUser = await prisma.user.update({
-      where: {
-        id: currentUser.id,
-      },
-      data: updateData,
-    });
+    // Perform update
+    const [updatedUser] = await db
+      .update(users)
+      .set(data)
+      .where(eq(users.id, currentUser.id))
+      .returning({
+        id: users.id,
+        username: users.username,
+        email: users.email,
+        image: users.image,
+        nitUsername: users.nitUsername,
+        nitPassword: users.nitPassword,
+        mobileNumber: users.mobileNumber,
+        hostel: users.hostel,
+        course: users.course,
+        batch: users.batch,
+        branch: users.branch,
+        lastSeen: users.lastSeen,
+      });
 
-    // Remove sensitive data before sending response
-    const { ...safeUser } = updatedUser;
-    return NextResponse.json(safeUser, { status: 200 });
-  } catch (error) {
-    console.log(error, 'ERROR_PROFILE_UPDATE');
+    return NextResponse.json(updatedUser);
+  } catch (error: any) {
+    console.error('ERROR_PROFILE_UPDATE', error);
     return new NextResponse('Internal Server Error', { status: 500 });
   }
 }

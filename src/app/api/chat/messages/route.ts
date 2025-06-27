@@ -1,85 +1,77 @@
-import getCurrentUser from '@/app/actions/getCurrentUser';
+// src/app/api/conversations/[conversationId]/messages/route.ts
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { messages, conversations, messageSeen, conversationUsers, users } from '@/db/schema';
+import { eq, inArray } from 'drizzle-orm';
+import getCurrentUser from '@/app/actions/getCurrentUser';
 import { pusherServer } from '@/lib/pusher';
 
-export async function POST(request: Request) {
+export async function POST(
+  request: Request,
+  { params }: { params: { conversationId: string } }
+) {
   try {
+    const { conversationId } = params;
     const currentUser = await getCurrentUser();
-    const body = await request.json();
-    const { message, image, conversationId } = body;
-
-    if (!currentUser?.id || !currentUser?.email) {
+    if (!currentUser?.id) {
       return new NextResponse('Unauthorized', { status: 401 });
     }
 
-    const newMessage = await prisma.message.create({
-      data: {
-        body: message,
-        image,
-        conversation: {
-          connect: {
-            id: conversationId,
-          },
-        },
-        sender: {
-          connect: {
-            id: currentUser.id,
-          },
-        },
-        seen: {
-          connect: {
-            id: currentUser.id,
-          },
-        },
-      },
+    const { message, image } = await request.json();
+    if (!message && !image) {
+      return new NextResponse('Message or image required', { status: 400 });
+    }
 
-      include: {
-        sender: true,
-        seen: true,
-      },
-    });
+    // Create new message
+    const [newMessage] = await db
+      .insert(messages)
+      .values({
+        body: message ?? null,
+        image: image ?? null,
+        conversationId,
+        senderId: currentUser.id,
+        createdAt: new Date(),
+      })
+      .returning();
 
-    const updatedConversation = await prisma.conversation.update({
-      where: {
-        id: conversationId,
-      },
-      data: {
-        lastMessageAt: new Date(),
-        messages: {
-          connect: {
-            id: newMessage.id,
-          },
-        },
-      },
-      include: {
-        users: true,
-        messages: {
-          include: {
-            seen: true,
-          },
-        },
-      },
-    });
+    // Mark as seen by sender
+    await db.insert(messageSeen).values([
+      { messageId: newMessage.id, userId: currentUser.id }
+    ]);
 
-    //
+    // Update conversation lastMessageAt
+    await db
+      .update(conversations)
+      .set({ lastMessageAt: new Date() })
+      .where(eq(conversations.id, conversationId));
+
+    // Trigger pusher for new message
     await pusherServer.trigger(conversationId, 'messages:new', newMessage);
 
-    // get last message
-    const lastMessage =
-      updatedConversation.messages[updatedConversation.messages.length - 1];
+    // Notify all conversation users of update
+    const memberRows = await db
+      .select({ userId: conversationUsers.userId })
+      .from(conversationUsers)
+      .where(eq(conversationUsers.conversationId, conversationId));
+    const memberIds = memberRows.map(r => r.userId);
 
-    // send notification in chat sidebar to all users in the conversation
-    updatedConversation.users.map((user:any) => {
-      pusherServer.trigger(user.email!, 'conversation:update', {
-        id: conversationId,
-        messages: [lastMessage],
-      });
-    });
+    const notifyUsers = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(inArray(users.id, memberIds));
+
+    for (const u of notifyUsers) {
+      if (u.email) {
+        await pusherServer.trigger(u.email, 'conversation:update', {
+          id: conversationId,
+          messages: [newMessage],
+        });
+      }
+    }
 
     return NextResponse.json(newMessage);
   } catch (error: any) {
-    console.log(error, 'ERROR_MESSAGES');
+    console.error('ERROR_MESSAGES_POST', error);
     return new NextResponse('Internal Server Error', { status: 500 });
   }
 }

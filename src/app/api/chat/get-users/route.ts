@@ -1,7 +1,10 @@
+// app/api/users/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
-import prisma from '@/lib/prismadb';
 import { authOptions } from '@/app/api/auth/[...nextauth]/options';
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 
 export async function GET() {
   try {
@@ -11,16 +14,16 @@ export async function GET() {
       return new NextResponse('Unauthorized', { status: 401 });
     }
 
-    const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        username: true,
-        email: true,
-        image: true,
-      }
-    });
+    const allUsers = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        email: users.email,
+        image: users.image,
+      })
+      .from(users);
 
-    return NextResponse.json(users);
+    return NextResponse.json(allUsers);
   } catch (error) {
     console.error('Error fetching users:', error);
     return new NextResponse('Internal Error', { status: 500 });

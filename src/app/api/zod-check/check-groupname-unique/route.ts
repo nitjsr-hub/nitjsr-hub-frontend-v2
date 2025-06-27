@@ -1,7 +1,8 @@
-// app/api/chat/validate-group-name/route.ts
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prismadb';
+import { db } from '@/db/index';
+import { conversations } from '@/db/schema';
 import { groupChatSchema } from '@/schemas/groupChatSchema';
+import { eq, and } from 'drizzle-orm';
 
 export async function GET(request: Request) {
   try {
@@ -22,14 +23,18 @@ export async function GET(request: Request) {
     }
 
     // Check if the group name already exists
-    const existingGroup = await prisma.conversation.findFirst({
-      where: {
-        name: name,
-        isGroup: true,
-      },
-    });
+    const existingGroup = await db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.name, name as string),
+          eq(conversations.isGroup, true)
+        )
+      )
+      .limit(1);
 
-    if (existingGroup) {
+    if (existingGroup.length > 0) {
       return NextResponse.json(
         {
           success: false,

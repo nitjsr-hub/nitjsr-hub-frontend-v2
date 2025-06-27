@@ -1,19 +1,24 @@
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prismadb";
 import { authOptions } from "@/app/api/auth/[...nextauth]/options";
+import { db } from "@/db";
+import {
+  attendance,
+  dailyAttendance,
+  attendanceSubjects,
+  dailyAttendanceSubjects,
+} from "@/db/schema";
+import { and, eq, gte, lte } from "drizzle-orm";
 
 export async function GET(req: Request) {
+  console.log("GETTING from /api/attendance/calendar");
 
-  console.log("GETtting from /api/attendance/calendar but really ??");
   const session = await getServerSession(authOptions);
-  if (!session || !session.user) {
+  if (!session || !session.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const { searchParams } = new URL(req.url);
-  console.log(searchParams)
-  const userId = session.user.id;
   const year = parseInt(searchParams.get("year") || "");
   const month = parseInt(searchParams.get("month") || "");
 
@@ -22,47 +27,44 @@ export async function GET(req: Request) {
   }
 
   try {
-    // Start of the month
-    const startDate = new Date(year, month - 1, 1);
-    // Start of next month
-    const endDate = new Date(year, month, 0);
-    
-    // Fetch both Attendance and DailyAttendance records for the month
-    const attendanceRecords = await prisma.attendance.findMany({
-      where: {
-        userId,
-        date: {
-          gte: startDate,
-          lte: endDate,
-        },
-      },
-      include: {
-        subjects: true, // Include subject details
-      },
-    });
-    
-    const dailyAttendanceRecords = await prisma.dailyAttendance.findMany({
-      where: {
-        userId,
-        date: {
-          gte: startDate,
-          lte: endDate,
-        },
-      },
-      include: {
-        subjects: true, // Include daily subject details
-      },
-    });
+    const userId = session.user.id;
 
-    // Format the response with both types of attendance data
-    const formattedResponse = {
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
+
+    // Attendance (monthly)
+    const attendanceRecords = await db
+      .select()
+      .from(attendance)
+      .where(
+        and(
+          eq(attendance.userId, userId),
+          gte(attendance.date, startDate),
+          lte(attendance.date, endDate)
+        )
+      );
+
+    // Daily Attendance
+    const dailyAttendanceRecords = await db
+      .select()
+      .from(dailyAttendance)
+      .where(
+        and(
+          eq(dailyAttendance.userId, userId),
+          gte(dailyAttendance.date, startDate),
+          lte(dailyAttendance.date, endDate)
+        )
+      );
+
+    return NextResponse.json({
       attendanceRecords,
       dailyAttendanceRecords,
-    };
-
-    return NextResponse.json(formattedResponse);
+    });
   } catch (error) {
     console.error("Error fetching attendance:", error);
-    return NextResponse.json({ error: "Failed to fetch attendance" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to fetch attendance" },
+      { status: 500 }
+    );
   }
 }

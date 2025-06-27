@@ -1,11 +1,12 @@
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users } from '@/db/schema';
 import bcrypt from 'bcryptjs';
+import { eq } from 'drizzle-orm';
 import { sendVerificationEmail } from '@/helpers/sendVerificationEmails';
 
-// Email pattern to extract information
+// Email pattern to extract info
 const EMAIL_PATTERN = /^(\d{4})(ug|pg)([a-z]+)\d+@nitjsr\.ac\.in$/i;
 
-// Maps for branch and course information
 const branchMap = {
   ug: 'Undergraduate',
   pg: 'Postgraduate',
@@ -26,7 +27,7 @@ const courseMap = {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    
+
     if (!body) {
       return Response.json(
         { success: false, message: 'No request body provided' },
@@ -36,175 +37,147 @@ export async function POST(request: Request) {
 
     const { username, email, password, NITUsername, NITPassword } = body;
 
-    // Validate required fields
     if (!username || !email || !password || !NITUsername || !NITPassword) {
       return Response.json(
-        { 
-          success: false, 
-          message: 'Missing required fields. Please fill in all fields.' 
-        },
+        { success: false, message: 'Missing required fields.' },
         { status: 400 }
       );
     }
-    
-    // Parse email to extract batch, branch, and course
+
+    // Parse NIT email
     const emailMatch = email.match(EMAIL_PATTERN);
-    
-    let batch = null;
-    let branch = null;
-    let course = null;
-    
+    let batch: string | null = null;
+    let branch: string | null = null;
+    let course: string | null = null;
+
     if (emailMatch) {
       const [, batchValue, branchCode, courseCode] = emailMatch;
-      
       batch = batchValue;
       branch = branchMap[branchCode.toLowerCase() as keyof typeof branchMap] || branchCode.toUpperCase();
       course = courseMap[courseCode.toLowerCase() as keyof typeof courseMap] || courseCode.toUpperCase();
     }
 
-    // Check if user exists with verified username
-    const existingVerifiedUserByUsername = await prisma.user.findFirst({
-      where: {
-        username,
-        isVerified: true,
-      },
-    });
+    // Check if verified user exists with this username
+    const verifiedUser = await db
+      .select()
+      .from(users)
+      .where(eq(users.username, username))
+      .then(res => res.find(u => u.isVerified === true));
 
-    if (existingVerifiedUserByUsername) {
+    if (verifiedUser) {
       return Response.json(
-        { success: false, message: 'Username already exists. Please choose another username.' },
+        { success: false, message: 'Username already exists.' },
         { status: 400 }
       );
     }
-    
-    // Check if user exists with the same email
-    const existingUserByEmail = await prisma.user.findFirst({
-      where: { email },
-    });
-    
+
     const verifyCode = Math.floor(100000 + Math.random() * 900000).toString();
-    let userId;
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const expiryDate = new Date(Date.now() + 3600000); // 1 hour expiry
+    let userId: string;
+
+    const existingUserByEmail = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .then(res => res[0]);
 
     if (existingUserByEmail) {
       if (existingUserByEmail.isVerified) {
         return Response.json(
-          { success: false, message: 'An account with this email already exists. Please sign in instead.' },
+          { success: false, message: 'An account with this email already exists.' },
           { status: 400 }
         );
-      } else {
-        // Update existing unverified user
-        const hashedPassword = await bcrypt.hash(password, 10);
-
-        const updatedUser = await prisma.user.update({
-          where: { email },
-          data: {
-            username,
-            email,
-            hashedPassword,
-            NITUsername,
-            NITPassword,
-            verifyCode,
-            verifyCodeExpiry: new Date(Date.now() + 3600000),
-            isVerified: false,
-            isAcceptingAnonymousMessages: true,
-            batch,
-            branch,
-            course
-          },
-        });
-        
-        userId = updatedUser.id;
       }
-    } else {
-      // Create new user if email doesn't exist
-      const hashedPassword = await bcrypt.hash(password, 10);
-      const expiryDate = new Date();
-      expiryDate.setHours(expiryDate.getHours() + 1); // 1 hour expiry
 
-      const newUser = await prisma.user.create({
-        data: {
+      const [updatedUser] = await db
+        .update(users)
+        .set({
           username,
           email,
           hashedPassword,
-          NITUsername,
-          NITPassword,
+          nitUsername: NITUsername,
+          nitPassword: NITPassword,
           verifyCode,
           verifyCodeExpiry: expiryDate,
           isVerified: false,
           isAcceptingAnonymousMessages: true,
           batch,
           branch,
-          course
-        },
-      });
-      
+          course,
+        })
+        .where(eq(users.email, email))
+        .returning();
+
+      userId = updatedUser.id;
+    } else {
+      const [newUser] = await db
+        .insert(users)
+        .values({
+          username,
+          email,
+          hashedPassword,
+          nitUsername: NITUsername,
+          nitPassword: NITPassword,
+          verifyCode,
+          verifyCodeExpiry: expiryDate,
+          isVerified: false,
+          isAcceptingAnonymousMessages: true,
+          batch,
+          branch,
+          course,
+        })
+        .returning();
+
       userId = newUser.id;
     }
 
     // Send verification email
     try {
-      const emailResponse = await sendVerificationEmail(
-        email,
-        username,
-        verifyCode
-      );
-
+      const emailResponse = await sendVerificationEmail(email, username, verifyCode);
       if (!emailResponse.success) {
-        console.error('Error sending verification email:', emailResponse.message);
-        // Don't prevent account creation if email fails
+        console.error('Verification email failed:', emailResponse.message);
       }
     } catch (emailError) {
-      console.error('Failed to send verification email:', emailError);
-      // Continue with registration even if email fails
-      return new Response(
-        JSON.stringify({ 
-          success: false, 
-          message: 'An unexpected error occurred during email verification. subscription limit reached. Please try again.' 
-        }), 
-        { 
-          status: 500,
-          headers: { 'Content-Type': 'application/json' }
-        }
+      console.error('Email send error:', emailError);
+      return Response.json(
+        {
+          success: false,
+          message: 'Email verification error. Please try again later.',
+        },
+        { status: 500 }
       );
     }
-    
-    // Trigger attendance processing in the background (non-blocking)
+
+    // Trigger attendance processing (non-blocking)
     setTimeout(async () => {
       try {
-        await fetch(
-          'https://testserver-hrna.onrender.com/userSpecific',
-          { 
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json'
-            }
-          }
-        );
-        console.log('Attendance processing initiated for new user:', email);
-      } catch (attendanceError) {
-        console.error('Error initiating attendance processing:', attendanceError);
+        await fetch('https://testserver-hrna.onrender.com/userSpecific', {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        console.log('Attendance triggered for:', email);
+      } catch (err) {
+        console.error('Attendance process error:', err);
       }
     }, 0);
 
     return Response.json(
       {
         success: true,
-        message: 'Account created successfully! Please check your email for the verification code.',
-        userId
+        message: 'Account created. Please check your email for verification.',
+        userId,
       },
       { status: 201 }
     );
-  } catch (error) {
-    console.error('Error registering user:', error);
-    return new Response(
-      JSON.stringify({ 
-        success: false, 
-        message: 'An unexpected error occurred during registration. Please try again.' 
-      }), 
-      { 
-        status: 500,
-        headers: { 'Content-Type': 'application/json' }
-      }
+  } catch (err) {
+    console.error('Registration error:', err);
+    return Response.json(
+      {
+        success: false,
+        message: 'Unexpected registration error.',
+      },
+      { status: 500 }
     );
   }
 }

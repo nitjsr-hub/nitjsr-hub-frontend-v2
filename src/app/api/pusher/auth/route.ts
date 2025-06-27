@@ -1,68 +1,78 @@
-// app/api/pusher/auth/route.ts
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { eq } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { pusherServer } from '@/lib/pusher';
-import prisma from '@/lib/prismadb';
 
 export async function POST(request: Request) {
   try {
-    const session = await getServerSession();
+    const body = await request.json();
+    const { email, verifyCode, password } = body;
+
+    if (!email || !verifyCode || !password) {
+      return NextResponse.json(
+        { success: false, message: 'Email, verification code and password are required' },
+        { status: 400 }
+      );
+    }
+
+    // Find user by email
+    const foundUsers = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email));
     
-    if (!session?.user?.email) {
-      return new NextResponse('Unauthorized', { status: 401 });
-    }
-
-    const formData = await request.formData();
-    const socket_id = formData.get('socket_id');
-    const channel_name = formData.get('channel_name');
-
-    if (!socket_id || !channel_name) {
-      return new NextResponse('Invalid request data', { status: 400 });
-    }
-
-    // Fetch the current user with their lastSeen data
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      select: {
-        id: true,
-        email: true,
-        username: true,
-        image: true,
-        activeStatus: true,
-        lastSeen: true
-      }
-    });
+    const user = foundUsers[0];
 
     if (!user) {
-      return new NextResponse('User not found', { status: 404 });
+      return NextResponse.json(
+        { success: false, message: 'User not found' },
+        { status: 404 }
+      );
     }
 
-    // Create the auth response for Pusher
-    const authResponse = pusherServer.authorizeChannel(
-      socket_id.toString(),
-      channel_name.toString(),
-      {
-        user_id: user.email,
-        user_info: {
-          email: user.email,
-          name: user.username,
-          image: user.image,
-          activeStatus: true,
-          lastSeen: user.lastSeen?.toISOString() // Convert Date to ISO string
-        }
-      }
+    // Check verification code match
+    if (user.verifyCode !== verifyCode) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid verification code' },
+        { status: 400 }
+      );
+    }
+
+    // Check code expiry
+    if (!user.verifyCodeExpiry || new Date() > user.verifyCodeExpiry) {
+      return NextResponse.json(
+        { success: false, message: 'Verification code has expired' },
+        { status: 400 }
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    // Generate dummy code & long expiry instead of null
+    const randomCode = Math.random().toString(36).substring(2, 8);
+    const farFutureDate = new Date(2099, 0, 1);
+
+    // Update user with new password and dummy code
+    await db
+      .update(users)
+      .set({
+        hashedPassword,
+        verifyCode: randomCode,
+        verifyCodeExpiry: farFutureDate,
+      })
+      .where(eq(users.id, user.id));
+
+    return NextResponse.json(
+      { success: true, message: 'Password reset successfully' },
+      { status: 200 }
     );
 
-    console.log('Pusher auth response:', {
-      channelName: channel_name,
-      userId: user.email,
-      lastSeen: user.lastSeen,
-      timestamp: new Date().toISOString()
-    });
-
-    return NextResponse.json(authResponse);
   } catch (error) {
-    console.error('Pusher auth error:', error);
-    return new NextResponse('Internal Server Error', { status: 500 });
+    console.error('Error in reset password:', error);
+    return NextResponse.json(
+      { success: false, message: 'An error occurred' },
+      { status: 500 }
+    );
   }
 }

@@ -1,7 +1,8 @@
-// src/app/api/anonymous/accept-messages/route.ts
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/options';
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 interface SessionUser {
@@ -16,32 +17,32 @@ export async function POST(request: Request) {
     const user = session?.user as SessionUser | undefined;
 
     if (!user?.id) {
-      return NextResponse.json({ 
-        success: false, 
-        message: 'Not authenticated' 
-      }, { status: 401 });
+      return NextResponse.json(
+        { success: false, message: 'Not authenticated' },
+        { status: 401 }
+      );
     }
 
     const body = await request.json();
-    const acceptAnonymousMessages = body.acceptAnonymousMessages;
+    const acceptAnonymousMessages: boolean = body.acceptAnonymousMessages;
 
-    const updatedUser = await prisma.user.update({
-      where: { id: user.id },
-      data: { isAcceptingAnonymousMessages: acceptAnonymousMessages },
-      select: { isAcceptingAnonymousMessages: true }
-    });
+    const [updatedUser] = await db
+      .update(users)
+      .set({ isAcceptingAnonymousMessages: acceptAnonymousMessages })
+      .where(eq(users.id, user.id))
+      .returning({ isAcceptingAnonymousMessages: users.isAcceptingAnonymousMessages });
 
     return NextResponse.json({
       success: true,
       message: `Anonymous messages ${acceptAnonymousMessages ? 'enabled' : 'disabled'} successfully`,
-      isAcceptingAnonymousMessages: updatedUser.isAcceptingAnonymousMessages
+      isAcceptingAnonymousMessages: updatedUser?.isAcceptingAnonymousMessages
     });
   } catch (error) {
     console.error('Error:', error);
-    return NextResponse.json({ 
-      success: false, 
-      message: 'Failed to update message settings' 
-    }, { status: 500 });
+    return NextResponse.json(
+      { success: false, message: 'Failed to update message settings' },
+      { status: 500 }
+    );
   }
 }
 
@@ -51,22 +52,22 @@ export async function GET() {
     const user = session?.user as SessionUser | undefined;
 
     if (!user?.id) {
-      return NextResponse.json({ 
-        success: false, 
-        message: 'Not authenticated' 
-      }, { status: 401 });
+      return NextResponse.json(
+        { success: false, message: 'Not authenticated' },
+        { status: 401 }
+      );
     }
 
-    const foundUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { isAcceptingAnonymousMessages: true }
-    });
+    const [foundUser] = await db
+      .select({ isAcceptingAnonymousMessages: users.isAcceptingAnonymousMessages })
+      .from(users)
+      .where(eq(users.id, user.id));
 
     if (!foundUser) {
-      return NextResponse.json({ 
-        success: false, 
-        message: 'User not found' 
-      }, { status: 404 });
+      return NextResponse.json(
+        { success: false, message: 'User not found' },
+        { status: 404 }
+      );
     }
 
     return NextResponse.json({
@@ -75,9 +76,9 @@ export async function GET() {
     });
   } catch (error) {
     console.error('Error:', error);
-    return NextResponse.json({ 
-      success: false, 
-      message: 'Failed to fetch message settings' 
-    }, { status: 500 });
+    return NextResponse.json(
+      { success: false, message: 'Failed to fetch message settings' },
+      { status: 500 }
+    );
   }
 }

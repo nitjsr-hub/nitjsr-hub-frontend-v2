@@ -1,84 +1,72 @@
-import getCurrentUser from '@/app/actions/getCurrentUser';
-import { NextResponse } from 'next/server';
-import prisma from '@/lib/prismadb';
-import { pusherServer } from '@/lib/pusher';
+// src/app/api/conversations/[conversationId]/seen/route.ts
 
+import { db } from "@/db";
+import { messages, messageSeen, users } from "@/db/schema";
+import { eq, and, desc } from "drizzle-orm";
+import getCurrentUser from "@/app/actions/getCurrentUser";
+import { pusherServer } from "@/lib/pusher";
+import { NextResponse } from "next/server";
 
-
-export async function POST(request: Request, {params}:{params :any}) { {
+export async function POST(
+  request: Request,
+  { params }: { params: { conversationId: string } }
+) {
   try {
     const currentUser = await getCurrentUser();
-    const { conversationId } =await params;
+    const conversationId = params.conversationId;
 
-    if (!currentUser?.id || !currentUser?.email) {
-      return new NextResponse('Unauthorized', { status: 401 });
+    if (!currentUser?.id) {
+      return new NextResponse("Unauthorized", { status: 401 });
     }
-    //  find the existing conversation
-    const conversation = await prisma.conversation.findUnique({
-      where: {
-        id: conversationId,
-      },
-      include: {
-        messages: {
-          include: {
-            seen: true,
-          },
-        },
-        users: true,
-      },
+
+    // Get the latest message in the conversation
+    const latestMessage = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId))
+      .orderBy(desc(messages.createdAt)) // get latest message
+      .limit(1);
+
+    const last = latestMessage.at(0);
+    if (!last) {
+      return NextResponse.json({ status: "No messages" });
+    }
+
+    // Check if already seen
+    const alreadySeen = await db
+      .select()
+      .from(messageSeen)
+      .where(
+        and(
+          eq(messageSeen.messageId, last.id),
+          eq(messageSeen.userId, currentUser.id)
+        )
+      );
+
+    if (alreadySeen.length > 0) {
+      return NextResponse.json(last);
+    }
+
+    // Mark as seen
+    await db.insert(messageSeen).values({
+      messageId: last.id,
+      userId: currentUser.id,
     });
 
-    if (!conversation) {
-      return new NextResponse('Invalid ID', { status: 400 });
-    }
-
-    // find the last message that was sent by the other user
-    const lastMessage = conversation.messages[conversation.messages.length - 1];
-
-    if (!lastMessage) {
-      return NextResponse.json(conversation);
-    }
-
-    // Update the seen status of the last message
-    const updatedMessage = await prisma.message.update({
-      where: {
-        id: lastMessage.id,
-      },
-      include: {
-        seen: true,
-        sender: true,
-      },
-      data: {
-        seen: {
-          connect: {
-            id: currentUser.id,
-          },
-        },
-      },
-    });
-
-    // update the seen status of the conversation
-    await pusherServer.trigger(currentUser.email, 'conversation:update', {
+    // Send real-time updates
+    await pusherServer.trigger(currentUser.email!, "conversation:update", {
       id: conversationId,
-      messages: [updatedMessage],
+      messages: [last],
     });
 
-    // if the last message was seen by the current user, return the conversation
-    if (lastMessage.seenIds.indexOf(currentUser.id) !== -1) {
-      return NextResponse.json(conversation);
-    }
+    await pusherServer.trigger(conversationId, "message:update", {
+      ...last,
+      seen: [{ id: currentUser.id }],
+    });
 
-    // if the last message was not seen by the current user, return the updated message
-    await pusherServer.trigger(
-      conversationId!,
-      'message:update',
-      updatedMessage
-    );
-
-    return NextResponse.json(updatedMessage);
-  } catch (error: any) {
-    console.log(error, 'ERROR_MESSAGES_SEEN');
-    return new NextResponse('Internal Server Error', { status: 500 });
+    return NextResponse.json(last);
+  } catch (err) {
+    console.error("ERROR_MESSAGES_SEEN", err);
+    return new NextResponse("Internal Server Error", { status: 500 });
   }
-}
 }

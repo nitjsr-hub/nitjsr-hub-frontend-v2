@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users, anonymousMessages } from '@/db/schema';
+import { eq } from 'drizzle-orm';
+import { uuid } from 'drizzle-orm/pg-core';
 
 export async function POST(request: Request) {
   try {
@@ -12,28 +15,22 @@ export async function POST(request: Request) {
       );
     }
 
-    // First find the user
-    const user = await prisma.user.findUnique({
-      where: { username },
-      select: {
-        id: true,
-        isVerified: true,
-        isAcceptingAnonymousMessages: true,
-      },
-    });
+    // Step 1: Find the user by username
+    const [user] = await db
+      .select({
+        id: users.id,
+        isVerified: users.isVerified,
+        isAcceptingAnonymousMessages: users.isAcceptingAnonymousMessages,
+      })
+      .from(users)
+      .where(eq(users.username, username));
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
     if (!user.isVerified) {
-      return NextResponse.json(
-        { error: 'User not verified' },
-        { status: 403 }
-      );
+      return NextResponse.json({ error: 'User not verified' }, { status: 403 });
     }
 
     if (!user.isAcceptingAnonymousMessages) {
@@ -43,27 +40,21 @@ export async function POST(request: Request) {
       );
     }
 
-    // Create the message and associate it with the user
-    const message = await prisma.anonymousMessage.create({
-      data: {
+    // Step 2: Create the anonymous message
+    const [inserted] = await db
+      .insert(anonymousMessages)
+      .values({
         content,
-        userId: user.id  // Directly specify the userId
-      },
-      include: {
-        user: true  // Include user relation in response if needed
-      }
-    });
+        userId: user.id,
+      })
+      .returning({ id: anonymousMessages.id });
 
     return NextResponse.json(
-      { message: 'Message sent', messageId: message.id },
+      { message: 'Message sent', messageId: inserted.id },
       { status: 201 }
     );
-    
   } catch (error) {
     console.error('Send error:', error);
-    return NextResponse.json(
-      { error: 'Send failed' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Send failed' }, { status: 500 });
   }
 }

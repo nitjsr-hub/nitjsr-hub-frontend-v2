@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/options';
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { anonymousMessages } from '@/db/schema';
+import { eq, desc  } from 'drizzle-orm';
 
 interface SessionUser {
   id: string;
@@ -20,19 +22,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    const messages = await prisma.anonymousMessage.findMany({
-      where: {
-        userId: user.id
-      },
-      orderBy: {
-        createdAt: 'desc'
-      },
-      select: {
-        id: true,
-        content: true,
-        createdAt: true
-      }
-    });
+    const messages = await db
+      .select({
+        id: anonymousMessages.id,
+        content: anonymousMessages.content,
+        createdAt: anonymousMessages.createdAt
+      })
+      .from(anonymousMessages)
+      .where(eq(anonymousMessages.userId, user.id))
+      .orderBy(desc(anonymousMessages.createdAt));
 
     if (!messages.length) {
       return NextResponse.json(
@@ -42,14 +40,14 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(
-      { 
+      {
         success: true,
-        anonymousMessages: messages 
+        anonymousMessages: messages
       },
       { status: 200 }
     );
   } catch (error) {
-    console.error('An unexpected error occurred in getting msgs:', error);
+    console.error('[GET_ANONYMOUS_MESSAGES]', error);
     return NextResponse.json(
       { message: 'Internal server error', success: false },
       { status: 500 }

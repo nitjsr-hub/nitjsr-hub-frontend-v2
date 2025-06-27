@@ -1,4 +1,6 @@
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { sendPasswordResetEmail } from '@/helpers/sendPasswordResetEmails';
 
@@ -14,35 +16,42 @@ export async function POST(request: Request) {
       );
     }
 
-    // Find user by email
-    const user = await prisma.user.findUnique({
-      where: { email }
-    });
+    // 🔍 Find user by email
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email));
 
-    // For security, don't reveal if the user exists or not
+    // 🧱 Always respond with success to prevent email enumeration
     if (!user) {
-      // Return success even if user doesn't exist to prevent email enumeration
       return NextResponse.json(
-        { success: true, message: 'If an account with this email exists, a reset code has been sent' },
+        {
+          success: true,
+          message: 'If an account with this email exists, a reset code has been sent'
+        },
         { status: 200 }
       );
     }
 
-    // Generate a 6-digit verification code
+    // 🔐 Generate a 6-digit verification code
     const verifyCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const verifyCodeExpiry = new Date(Date.now() + 3600000); // 1 hour from now
+    const verifyCodeExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-    // Update user with verification code
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
+    // 🛠️ Update user with verification code
+    await db
+      .update(users)
+      .set({
         verifyCode,
         verifyCodeExpiry
-      }
-    });
+      })
+      .where(eq(users.id, user.id));
 
-    // Send password reset email
-    const emailResult = await sendPasswordResetEmail(email, user.username, verifyCode);
+    // 📧 Send email
+    const emailResult = await sendPasswordResetEmail(
+      email,
+      user.username,
+      verifyCode
+    );
 
     if (!emailResult.success) {
       return NextResponse.json(
@@ -56,7 +65,7 @@ export async function POST(request: Request) {
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error in forgot password:', error);
+    console.error('[FORGOT_PASSWORD]', error);
     return NextResponse.json(
       { success: false, message: 'An error occurred' },
       { status: 500 }

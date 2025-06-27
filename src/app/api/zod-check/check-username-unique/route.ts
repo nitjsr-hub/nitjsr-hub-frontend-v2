@@ -1,6 +1,9 @@
-import prisma from '@/lib/prismadb'; // Import Prisma client
+import { NextResponse } from 'next/server';
+import { db } from '@/db/index';
+import { users } from '@/db/schema';
 import { z } from 'zod';
 import { usernameValidation } from '@/schemas/signUpSchema';
+import { eq, and } from 'drizzle-orm';
 
 const UsernameQuerySchema = z.object({
   username: usernameValidation,
@@ -19,7 +22,7 @@ export async function GET(request: Request) {
     if (!result.success) {
       const usernameErrors = result.error.format().username?._errors || [];
 
-      return Response.json(
+      return NextResponse.json(
         {
           success: false,
           message:
@@ -33,16 +36,20 @@ export async function GET(request: Request) {
 
     const { username } = result.data;
 
-    // Querying with Prisma to find a user by username and isVerified flag
-    const existingVerifiedUser = await prisma.user.findFirst({
-      where: {
-        username,
-        isVerified: true,
-      },
-    });
+    // Querying with Drizzle to find a user by username and isVerified flag
+    const existingVerifiedUser = await db
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.username, username),
+          eq(users.isVerified, true)
+        )
+      )
+      .limit(1);
 
-    if (existingVerifiedUser) {
-      return Response.json(
+    if (existingVerifiedUser.length > 0) {
+      return NextResponse.json(
         {
           success: false,
           message: 'Username is already taken',
@@ -51,7 +58,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return Response.json(
+    return NextResponse.json(
       {
         success: true,
         message: 'Username is unique',
@@ -60,7 +67,7 @@ export async function GET(request: Request) {
     );
   } catch (error) {
     console.error('Error checking username:', error);
-    return Response.json(
+    return NextResponse.json(
       {
         success: false,
         message: 'Error checking username',

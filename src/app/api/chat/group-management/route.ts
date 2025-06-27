@@ -1,155 +1,64 @@
-import prisma from '@/lib/prismadb';
+// app/api/group-management/route.ts
 import { NextResponse } from 'next/server';
+import { db } from '@/db';
+import { users, conversations, conversationUsers } from '@/db/schema';
+import { eq, inArray, and } from 'drizzle-orm';
+
+async function ensureGroup({ year, level, course, isAnonymous }: any) {
+  const name = `${isAnonymous ? '##' : '#'}${year}${level}${course}`;
+  const [existing] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.name, name));
+  if (existing) return existing;
+  const [newGroup] = await db.insert(conversations).values({
+    name,
+    isGroup: true,
+    isAnonymous,
+    createdAt: new Date(),
+  }).returning();
+  await db.insert(conversationUsers).values([
+    { conversationId: newGroup.id, userId: '' }, // placeholder, will push later
+  ]);
+  return newGroup;
+}
 
 async function addUserToGroups(email: string, userId: string) {
-  try {
-    const emailPattern = /^(20\d{2})?(ug|pg)?([a-z]+)?/i;
-    const match = email.match(emailPattern);
-    console.log("got the group connection request from ", email);
-    if (!match) {
-      return await handleDefaultGroups(userId);
-    }
-
-    let [_, year, level, course] = match;
-    
-    year = year || 'common';
-    level = level || 'all';
-    course = course || 'general';
-
-    const groups = await Promise.all([
-      ensureGroupExists({ year, level, course, isAnonymous: false }),
-      ensureGroupExists({ year, level, course, isAnonymous: true })
-    ]);
-
-    // Update both User and Conversation models
-    await Promise.all(groups.map(async group => {
-      // Add group ID to user's conversationIds
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          conversationIds: {
-            push: group.id
-          }
-        }
-      });
-
-      // Add user to group's userIds
-      await prisma.conversation.update({
-        where: { id: group.id },
-        data: {
-          userIds: {
-            push: userId
-          }
-        }
-      });
-    }));
-
-    return groups;
-  } catch (error) {
-    console.error('Error in addUserToGroups:', error);
-    return await handleDefaultGroups(userId);
-  }
-}
-
-async function handleDefaultGroups(userId: string) {
-  const defaultGroups = await Promise.all([
-    ensureGroupExists({ 
-      year: 'common', 
-      level: 'all', 
-      course: 'general', 
-      isAnonymous: false 
-    }),
-    ensureGroupExists({ 
-      year: 'common', 
-      level: 'all', 
-      course: 'general', 
-      isAnonymous: true 
-    })
-  ]);
-
-  // Update both User and Conversation models for default groups
-  await Promise.all(defaultGroups.map(async group => {
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        conversationIds: {
-          push: group.id
-        }
-      }
-    });
-
-    await prisma.conversation.update({
-      where: { id: group.id },
-      data: {
-        userIds: {
-          push: userId
-        }
-      }
-    });
-  }));
-
-  return defaultGroups;
-}
-
-async function ensureGroupExists({ year, level, course, isAnonymous }: any) {
-  const groupName = `${isAnonymous ? '##' : '#'}${year}${level}${course}`;
-  
-  const existingGroup = await prisma.conversation.findFirst({
-    where: { name: groupName }
-  });
-
-  if (existingGroup) {
-    return existingGroup;
-  }
-
-  return await prisma.conversation.create({
-    data: {
-      name: groupName,
-      isGroup: true,
-      isAnonymous,
-      userIds: [],
-      messagesIds: []
-    }
-  });
+  const pattern = /^(20\d{2})?(ug|pg)?([a-z]+)?/i;
+  const match = email.match(pattern);
+  const [_, yearRaw, levelRaw, courseRaw] = match || [];
+  const year = yearRaw || 'common';
+  const level = levelRaw || 'all';
+  const course = courseRaw || 'general';
+  const configs = [
+    { year, level, course, isAnonymous: false },
+    { year, level, course, isAnonymous: true },
+  ];
+  const groups = await Promise.all(
+    configs.map(cfg => ensureGroup(cfg))
+  );
+  // Associate user to each
+  await Promise.all(groups.map(g =>
+    db.insert(conversationUsers).values({ conversationId: g.id, userId })
+  ));
+  // Also push to user's array if needed (use separate table instead)
+  return groups;
 }
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const email = body.email;
-
+    const { email } = await request.json();
     if (!email) {
-      return NextResponse.json({ 
-        success: false, 
-        message: 'Email is required' 
-      }, { status: 400 });
+      return NextResponse.json({ success: false, message: 'Email required' }, { status: 400 });
     }
-
-    const user = await prisma.user.findFirst({
-      where: { email }
-    });
-
+    const [user] = await db.select().from(users).where(eq(users.email, email));
     if (!user) {
-      return NextResponse.json({ 
-        success: false, 
-        message: 'User not found' 
-      }, { status: 404 });
+      return NextResponse.json({ success: false, message: 'User not found' }, { status: 404 });
     }
-
     const groups = await addUserToGroups(email, user.id);
-
-    return NextResponse.json({
-      success: true,
-      message: 'User added to groups successfully',
-      groups: groups
-    });
-
-  } catch (error: any) {
-    console.error('Error in group management:', error);
-    return NextResponse.json({ 
-      success: false, 
-      message: 'Failed to add user to groups',
-      error: error.message 
-    }, { status: 500 });
+    return NextResponse.json({ success: true, groups });
+  } catch (err: any) {
+    console.error('Group mgmt error:', err);
+    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
 }

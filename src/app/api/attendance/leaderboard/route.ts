@@ -1,107 +1,81 @@
 // File: app/api/attendance/leaderboard/route.ts
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prismadb';
+import { db } from '@/db';
+import { users, subjectMetrics as subjectMetricsTable } from '@/db/schema';
+import { and, eq, inArray } from 'drizzle-orm';
 
 export async function GET(request: Request) {
   try {
-    // Parse query parameters for additional filtering options
     const { searchParams } = new URL(request.url);
     const batchFilter = searchParams.get('batch');
     const branchFilter = searchParams.get('branch');
     const subjectFilter = searchParams.get('subject');
 
-    // Build where clause based on filters
-    const whereClause: any = {
-      isVerified: true
-    };
+    // Build dynamic conditions
+    const conditions = [eq(users.isVerified, true)];
+    if (batchFilter) conditions.push(eq(users.batch, batchFilter));
+    if (branchFilter) conditions.push(eq(users.branch, branchFilter));
 
-    if (batchFilter) {
-      whereClause.batch = batchFilter;
-    }
+    // Fetch users and their subject metrics
+    const rawUsers = await db
+      .select()
+      .from(users)
+      .where(and(...conditions));
 
-    if (branchFilter) {
-      whereClause.branch = branchFilter;
-    }
+    const userIds = rawUsers.map((u) => u.id);
+    const rawMetrics = await db
+      .select()
+      .from(subjectMetricsTable)
+      .where(inArray(subjectMetricsTable.userId, userIds));
 
-    // Fetch users with their attendance metrics
-    const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        username: true,
-        email: true,
-        batch: true,
-        branch: true,
-        course: true,
-        lastSeen: true,
-        overallPercentage: true,
-        overallAttendedClasses: true,
-        overallTotalClasses: true,
-        subjects: {
-          select: {
-            id: true,
-            subjectCode: true,
-            subjectName: true,
-            subjectProfessor: true,
-            attendedClasses: true,
-            totalClasses: true,
-            attendancePercentage: true,
-            isAbove75: true,
-            classesNeeded: true,
-            classesCanSkip: true,
-          }
-        }
-      },
-      where: whereClause
-    });
-
-    // Filter users based on subject if needed
-    let filteredUsers = users;
-    if (subjectFilter) {
-      filteredUsers = users.filter(user => 
-        user.subjects.some(subject => subject.subjectCode === subjectFilter)
-      );
-    }
-
-    // Sort users by overall attendance percentage in descending order
-    const sortedUsers = filteredUsers.sort((a, b) => 
-      b.overallPercentage - a.overallPercentage
-    );
-
-    // Add rank field to each user
-    const rankedUsers = sortedUsers.map((user, index) => ({
-      ...user,
-      rank: index + 1
-    }));
-
-    // Get unique batches and branches for filters
-    const batches = [...new Set(users.map(user => user.batch).filter(Boolean))];
-    const branches = [...new Set(users.map(user => user.branch).filter(Boolean))];
-    
-    // Get unique subjects for filter
-    const allSubjects = new Set<string>();
-    users.forEach(user => {
-      user.subjects.forEach(subject => {
-        if (subject.subjectCode) {
-          allSubjects.add(subject.subjectCode);
-        }
+    // Map metrics to users
+    const userMap = new Map();
+    rawUsers.forEach((u) => {
+      userMap.set(u.id, {
+        ...u,
+        subjects: [],
       });
     });
-    const subjects = Array.from(allSubjects).sort();
 
-    return NextResponse.json({
-      users: rankedUsers,
-      metadata: {
-        total: rankedUsers.length,
-        batches,
-        branches,
-        subjects
+    rawMetrics.forEach((m) => {
+      if (!subjectFilter || m.subjectCode === subjectFilter) {
+        const user = userMap.get(m.userId);
+        if (user) {
+          user.subjects.push(m);
+        }
       }
     });
-  } catch (error) {
-    console.error("Error fetching leaderboard data:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch leaderboard data" },
-      { status: 500 }
+
+    const filteredUsers = Array.from(userMap.values()).filter((u) =>
+      u.subjects.length > 0
     );
+
+    // Sort by overall percentage
+    const sorted = filteredUsers.sort(
+      (a, b) => (b.overallPercentage ?? 0) - (a.overallPercentage ?? 0)
+    );
+
+    // Add rank
+    const ranked = sorted.map((u, i) => ({ ...u, rank: i + 1 }));
+
+    // Metadata for filters
+    const batches = [...new Set(rawUsers.map((u) => u.batch).filter(Boolean))];
+    const branches = [...new Set(rawUsers.map((u) => u.branch).filter(Boolean))];
+    const subjectSet = new Set();
+    rawMetrics.forEach((m) => subjectSet.add(m.subjectCode));
+    const subjects = Array.from(subjectSet);
+
+    return NextResponse.json({
+      users: ranked,
+      metadata: {
+        total: ranked.length,
+        batches,
+        branches,
+        subjects,
+      },
+    });
+  } catch (err: any) {
+    console.error('Leaderboard error:', err);
+    return NextResponse.json({ error: 'Failed to fetch leaderboard data' }, { status: 500 });
   }
 }

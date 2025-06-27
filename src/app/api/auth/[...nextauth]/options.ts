@@ -1,13 +1,20 @@
+// src/app/api/auth/[...nextauth]/options.ts
 import { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
-import { PrismaClient } from '@prisma/client';
-import { PrismaAdapter } from '@next-auth/prisma-adapter';
+import { SupabaseAdapter } from '@auth/supabase-adapter';
+import { createClient } from '@supabase/supabase-js';
 
-const prisma = new PrismaClient();
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY! // service role key, not public
+);
 
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma),
+  adapter: SupabaseAdapter({
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    secret: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  }),
   providers: [
     CredentialsProvider({
       id: 'credentials',
@@ -16,45 +23,41 @@ export const authOptions: NextAuthOptions = {
         identifier: { label: 'Email/Username', type: 'text' },
         password: { label: 'Password', type: 'password' },
       },
-      async authorize(credentials: any): Promise<any> {
-        if (!credentials?.identifier || !credentials?.password) {
+      async authorize(credentials) {
+        if (!credentials?.identifier || !credentials.password) {
           throw new Error('Missing email/username or password');
         }
 
-        try {
-          // Find user by email or username
-          const user = await prisma.user.findFirst({
-            where: {
-              OR: [
-                { email: credentials.identifier },
-                { username: credentials.identifier },
-              ],
-              isVerified: true,
-            },
-          });
+        const { data: user, error } = await supabase
+          .from('users')
+          .select('*')
+          .or(`email.eq.${credentials.identifier},username.eq.${credentials.identifier}`)
+          .eq('is_verified', true)
+          .limit(1)
+          .single();
 
-          if (!user) {
-            throw new Error('No user found with this identifier');
-          }
-
-          // Verify password
-          const isPasswordCorrect = await bcrypt.compare(
-            credentials.password,
-            user.hashedPassword || ''
-          );
-
-          if (!isPasswordCorrect) {
-            throw new Error('Incorrect password');
-          }
-
-          return user;
-        } catch (err: any) {
-          throw new Error(err.message || 'Authentication failed');
+        if (error || !user) {
+          throw new Error('No user found with this identifier');
         }
+
+        const isPasswordCorrect = await bcrypt.compare(
+          credentials.password,
+          user.hashed_password
+        );
+        if (!isPasswordCorrect) {
+          throw new Error('Incorrect password');
+        }
+
+        return {
+          id: user.id,
+          email: user.email,
+          username: user.username,
+          isVerified: user.is_verified,
+          isAcceptingAnonymousMessages: user.is_accepting_anonymous_messages,
+        };
       },
     }),
   ],
-
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
@@ -66,26 +69,21 @@ export const authOptions: NextAuthOptions = {
       }
       return token;
     },
-
     async session({ session, token }) {
       if (token) {
-        session.user.id = token.id;
-        session.user.isVerified = token.isVerified;
-        session.user.email = token.email;
-        session.user.isAcceptingAnonymousMessages =
-          token.isAcceptingAnonymousMessages;
-        session.user.username = token.username;
+        session.user.id = token.id as string;
+        session.user.isVerified = token.isVerified as boolean;
+        session.user.email = token.email as string;
+        session.user.isAcceptingAnonymousMessages = token.isAcceptingAnonymousMessages as boolean;
+        session.user.username = token.username as string;
       }
       return session;
     },
   },
-
   session: {
     strategy: 'jwt',
   },
-
   secret: process.env.NEXTAUTH_SECRET,
-
   pages: {
     signIn: '/sign-in',
   },
