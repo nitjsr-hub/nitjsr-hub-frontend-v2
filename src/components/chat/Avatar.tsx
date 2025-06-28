@@ -1,9 +1,11 @@
 'use client';
 
-import { User } from '@prisma/client';
 import Image from 'next/image';
 import useActiveList from '@/app/hooks/useActiveList';
+import { users } from '@/db/schema';
+import { InferSelectModel } from 'drizzle-orm';
 
+type User = InferSelectModel<typeof users>;
 interface AvatarProps {
   user: User;
 }

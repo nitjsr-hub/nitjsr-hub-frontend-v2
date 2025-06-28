@@ -1,8 +1,10 @@
   'use client';
 
-  import { User } from '@prisma/client';
   import Image from 'next/image';
+import { users } from '@/db/schema';
+import { InferSelectModel } from 'drizzle-orm';
 
+type User = InferSelectModel<typeof users>;
   interface AvatarGroupProps {
     users?: User[];
   }

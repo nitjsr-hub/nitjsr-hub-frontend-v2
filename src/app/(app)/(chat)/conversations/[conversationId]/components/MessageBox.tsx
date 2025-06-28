@@ -115,7 +115,7 @@ const MessageBox: React.FC<MessageBoxProps> = ({
             />
           </div>
         ) : (
-          <Avatar user={data.sender} />
+          data.sender && <Avatar user={data.sender} />
         )}
       </div>
       <div className={body}>

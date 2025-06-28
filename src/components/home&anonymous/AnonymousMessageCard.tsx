@@ -1,6 +1,7 @@
 import React from 'react';
 import type { MouseEvent } from 'react';
 import { motion } from 'framer-motion';
+import { JSX } from 'react';
 import dayjs from 'dayjs';
 import { Trash2, Clock, Star, Share2, MoreHorizontal } from 'lucide-react';
 import {

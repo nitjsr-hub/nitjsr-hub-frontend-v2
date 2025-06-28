@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { User } from '@prisma/client';
+import { users } from '@/db/schema';
+import { InferSelectModel } from 'drizzle-orm';
+
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
 import { useToast } from '@/app/hooks/use-toast';
@@ -12,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createClient } from '@supabase/supabase-js';
+
+type User = InferSelectModel<typeof users>;
 
 // Define types for programMap and branchMap
 type ProgramMap = {
@@ -34,7 +38,7 @@ type BranchMap = {
 // Initialize Supabase client
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_SERVICE_KEY!
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
 interface SettingsModalProps {
@@ -53,8 +57,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [image, setImage] = useState(currentUser?.image || '');
   const [username, setUsername] = useState(currentUser?.username || '');
-  const [NITUsername, setNITUsername] = useState(currentUser?.NITUsername || '');
-  const [NITPassword, setNITPassword] = useState(currentUser?.NITPassword || '');
+  const [NITUsername, setNITUsername] = useState(currentUser?.nitUsername || '');
+  const [NITPassword, setNITPassword] = useState(currentUser?.nitPassword || '');
   // Additional fields
   const [mobileNumber, setMobileNumber] = useState(currentUser?.mobileNumber || '');
   const [hostel, setHostel] = useState(currentUser?.hostel || '');
@@ -188,8 +192,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       // Only include fields that have changed
       if (image !== currentUser.image) updateData.image = image;
       if (username !== currentUser.username) updateData.username = username;
-      if (NITUsername !== currentUser.NITUsername) updateData.NITUsername = NITUsername;
-      if (NITPassword !== currentUser.NITPassword) updateData.NITPassword = NITPassword;
+      if (NITUsername !== currentUser.nitUsername) updateData.NITUsername = NITUsername;
+      if (NITPassword !== currentUser.nitPassword) updateData.NITPassword = NITPassword;
       if (mobileNumber !== currentUser.mobileNumber) updateData.mobileNumber = mobileNumber;
       if (hostel !== currentUser.hostel) updateData.hostel = hostel;
       

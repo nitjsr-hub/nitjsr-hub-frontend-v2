@@ -11,7 +11,7 @@ export async function POST(
   { params }: { params: { conversationId: string } }
 ) {
   try {
-    const { conversationId } = params;
+    const { conversationId } = await params;
     const currentUser = await getCurrentUser();
     if (!currentUser?.id) {
       return new NextResponse('Unauthorized', { status: 401 });

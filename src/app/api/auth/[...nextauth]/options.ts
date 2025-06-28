@@ -7,13 +7,13 @@ import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY! // service role key, not public
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! 
 );
 
 export const authOptions: NextAuthOptions = {
   adapter: SupabaseAdapter({
     url: process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    secret: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    secret: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   }),
   providers: [
     CredentialsProvider({

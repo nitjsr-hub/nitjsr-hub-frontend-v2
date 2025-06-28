@@ -1,13 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { User } from '@prisma/client';
+
+import { users } from '@/db/schema';
+import { InferSelectModel } from 'drizzle-orm';
+
 import useRoutes from '@/app/hooks/useRoutes';
 import DesktopSidebarItem from './DesktopSidebarItem';
 import Avatar from '@/components/chat/Avatar';
 import SettingsModal from './SettingsModal';
 import { ModeToggle } from '@/components/home&anonymous/ModeToggle';
 import { useTheme } from 'next-themes';
+type User = InferSelectModel<typeof users>;
 
 interface DesktopSidebarProps {
   currentUser: User;

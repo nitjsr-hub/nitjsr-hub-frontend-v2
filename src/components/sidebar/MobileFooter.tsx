@@ -6,7 +6,10 @@ import MobileFooterItem from './MobileFooterItem';
 import Avatar from '@/components/chat/Avatar';
 import { useState } from 'react';
 import SettingsModal from './SettingsModal';
-import { User } from '@prisma/client';
+import { users } from '@/db/schema';
+import { InferSelectModel } from 'drizzle-orm';
+
+type User = InferSelectModel<typeof users>;
 
 interface MobileFooterProps {
   currentUser: User;

@@ -1,8 +1,8 @@
-"use client";
+'use client';
 
-import React from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import clsx from "clsx";
+import React from 'react';
+import { motion, AnimatePresence, Variants } from 'framer-motion';
+import clsx from 'clsx';
 
 export interface MeetingModalProps {
   isOpen: boolean;
@@ -23,36 +23,36 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
   title,
   children,
   handleClick,
-  buttonText = "Confirm",
+  buttonText = 'Confirm',
   buttonIcon,
-  buttonClassName = "",
-  className = "",
+  buttonClassName = '',
+  className = '',
   icon,
 }) => {
-  const modalVariants = {
+  const modalVariants: Variants = {
     hidden: { opacity: 0, scale: 0.9 },
-    visible: { 
-      opacity: 1, 
+    visible: {
+      opacity: 1,
       scale: 1,
-      transition: { 
-        type: "spring", 
-        stiffness: 300, 
-        damping: 30 
-      } 
+      transition: {
+        type: 'spring' as const, // Explicitly cast to satisfy Transition type
+        stiffness: 300,
+        damping: 30,
+      },
     },
-    exit: { 
-      opacity: 0, 
+    exit: {
+      opacity: 0,
       scale: 0.9,
-      transition: { 
-        duration: 0.2 
-      } 
-    }
+      transition: {
+        duration: 0.2,
+      },
+    },
   };
-  
-  const backdropVariants = {
+
+  const backdropVariants: Variants = {
     hidden: { opacity: 0 },
     visible: { opacity: 1 },
-    exit: { opacity: 0 }
+    exit: { opacity: 0 },
   };
 
   if (!isOpen) return null;
@@ -60,7 +60,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
   return (
     <AnimatePresence>
       {isOpen && (
-        <motion.div 
+        <motion.div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4"
           initial="hidden"
           animate="visible"
@@ -69,13 +69,13 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
           onClick={onClose}
         >
           <motion.div
-            className={clsx("rounded-2xl p-6 shadow-2xl", className)}
+            className={clsx('rounded-2xl p-6 shadow-2xl', className)}
             variants={modalVariants}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-between items-center mb-5">
               <h2 className="text-xl font-semibold text-gray-800">{title}</h2>
-              <motion.button 
+              <motion.button
                 onClick={onClose}
                 whileHover={{ scale: 1.1 }}
                 whileTap={{ scale: 0.9 }}
@@ -84,25 +84,25 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                 <i className="fa-solid fa-times"></i>
               </motion.button>
             </div>
-            
+
             {icon && (
-              <motion.div 
+              <motion.div
                 className="mb-4 flex justify-center"
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
-                transition={{ type: "spring", stiffness: 300, damping: 25 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 25 }}
               >
                 {icon}
               </motion.div>
             )}
-            
+
             <div>{children}</div>
-            
+
             <motion.button
               onClick={handleClick}
               className={clsx(
-                "mt-6 w-full py-3 rounded-xl font-medium flex items-center justify-center shadow-md",
-                buttonClassName || "bg-blue-500 text-white"
+                'mt-6 w-full py-3 rounded-xl font-medium flex items-center justify-center shadow-md',
+                buttonClassName || 'bg-blue-500 text-white'
               )}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
