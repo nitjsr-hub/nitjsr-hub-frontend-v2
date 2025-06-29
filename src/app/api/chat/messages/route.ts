@@ -1,23 +1,26 @@
-// src/app/api/conversations/[conversationId]/messages/route.ts
+// src/app/api/chat/messages/route.ts
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { messages, conversations, messageSeen, conversationUsers, users } from '@/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import getCurrentUser from '@/app/actions/getCurrentUser';
 import { pusherServer } from '@/lib/pusher';
+import { User } from '@/types';
 
-export async function POST(
-  request: Request,
-  { params }: { params: { conversationId: string } }
-) {
+export async function POST(request: Request) {
   try {
-    const { conversationId } = await params;
+    // Get the current user
     const currentUser = await getCurrentUser();
-    if (!currentUser?.id) {
+    if (!currentUser?.id || !currentUser?.email) {
       return new NextResponse('Unauthorized', { status: 401 });
     }
 
-    const { message, image } = await request.json();
+    // Parse request body
+    const { message, image, conversationId } = await request.json();
+
+    if (!conversationId) {
+      return new NextResponse('Conversation ID required', { status: 400 });
+    }
     if (!message && !image) {
       return new NextResponse('Message or image required', { status: 400 });
     }
@@ -32,44 +35,72 @@ export async function POST(
         senderId: currentUser.id,
         createdAt: new Date(),
       })
-      .returning();
+      .returning({
+        id: messages.id,
+        body: messages.body,
+        image: messages.image,
+        createdAt: messages.createdAt,
+        conversationId: messages.conversationId,
+        senderId: messages.senderId,
+      });
 
-    // Mark as seen by sender
-    await db.insert(messageSeen).values([
-      { messageId: newMessage.id, userId: currentUser.id }
-    ]);
+    // Fetch sender details separately
+    const [sender] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        username: users.username,
+        image: users.image,
+      })
+      .from(users)
+      .where(eq(users.id, currentUser.id))
+      .limit(1);
 
-    // Update conversation lastMessageAt
+    // Combine message with sender data
+    const messageWithSender = {
+      ...newMessage,
+      sender,
+      seen: [sender], // Mimic Prisma's seen: [currentUser]
+    };
+
+    // Mark the message as seen by the sender
+    await db.insert(messageSeen).values({
+      messageId: newMessage.id,
+      userId: currentUser.id,
+    });
+
+    // Update conversation's lastMessageAt
     await db
       .update(conversations)
       .set({ lastMessageAt: new Date() })
       .where(eq(conversations.id, conversationId));
 
-    // Trigger pusher for new message
-    await pusherServer.trigger(conversationId, 'messages:new', newMessage);
-
-    // Notify all conversation users of update
-    const memberRows = await db
-      .select({ userId: conversationUsers.userId })
+    // Fetch conversation users for Pusher notifications
+    const conversationUsersResult = await db
+      .select({
+        userId: conversationUsers.userId,
+        email: users.email,
+        username: users.username,
+        image: users.image,
+      })
       .from(conversationUsers)
+      .innerJoin(users, eq(conversationUsers.userId, users.id))
       .where(eq(conversationUsers.conversationId, conversationId));
-    const memberIds = memberRows.map(r => r.userId);
 
-    const notifyUsers = await db
-      .select({ email: users.email })
-      .from(users)
-      .where(inArray(users.id, memberIds));
+    // Trigger Pusher event for new message
+    await pusherServer.trigger(conversationId, 'messages:new', messageWithSender);
 
-    for (const u of notifyUsers) {
-      if (u.email) {
-        await pusherServer.trigger(u.email, 'conversation:update', {
+    // Notify all conversation users
+    for (const user of conversationUsersResult) {
+      if (user.email) {
+        await pusherServer.trigger(user.email, 'conversation:update', {
           id: conversationId,
-          messages: [newMessage],
+          messages: [messageWithSender],
         });
       }
     }
 
-    return NextResponse.json(newMessage);
+    return NextResponse.json(messageWithSender);
   } catch (error: any) {
     console.error('ERROR_MESSAGES_POST', error);
     return new NextResponse('Internal Server Error', { status: 500 });
